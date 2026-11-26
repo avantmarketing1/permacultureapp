@@ -1,0 +1,99 @@
+// Cloudflare Pages Functions + D1 SQL helpers (zero external dependencies)
+
+export interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement;
+  first<T = Record<string, unknown>>(col?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<unknown>;
+}
+
+export interface D1Database {
+  prepare(query: string): D1PreparedStatement;
+  batch(statements: D1PreparedStatement[]): Promise<unknown[]>;
+  exec(query: string): Promise<unknown>;
+}
+
+export interface Env {
+  DB?: D1Database;
+}
+
+export interface PagesContext {
+  request: Request;
+  env: Env;
+}
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+};
+
+export function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json", ...CORS },
+  });
+}
+
+export const optionsResponse = () => new Response(null, { status: 204, headers: CORS });
+
+const enc = new TextEncoder();
+
+function toHex(buf: ArrayBuffer | Uint8Array): string {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function randomHex(bytes = 16): string {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return toHex(arr);
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(input));
+  return toHex(digest);
+}
+
+export async function hashPassword(password: string, saltHex: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: enc.encode(saltHex), iterations: 100_000, hash: "SHA-256" },
+    key,
+    256,
+  );
+  return toHex(bits);
+}
+
+/** Auto-bootstrap schema on first request so fresh D1 databases work immediately. */
+let schemaReady = false;
+export async function ensureSchema(db: D1Database) {
+  if (schemaReady) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TEXT NOT NULL, created_at TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS farms (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL DEFAULT 'My Farm', owner TEXT NOT NULL DEFAULT '', lat REAL NOT NULL DEFAULT -28.6955, lng REAL NOT NULL DEFAULT 153.3352, address TEXT NOT NULL DEFAULT '', climate TEXT NOT NULL DEFAULT 'subtropical', area_ha REAL NOT NULL DEFAULT 2, currency TEXT NOT NULL DEFAULT 'AUD', elevation REAL, onboarded INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS farm_items (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, collection TEXT NOT NULL, id TEXT NOT NULL, sort_idx INTEGER NOT NULL DEFAULT 0, data_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, collection, id))`),
+  ]);
+  schemaReady = true;
+}
+
+export async function getAuthUser(ctx: PagesContext): Promise<{ id: string; email: string; name: string } | null> {
+  const db = ctx.env.DB;
+  if (!db) return null;
+  await ensureSchema(db);
+  const auth = ctx.request.headers.get("Authorization") ?? "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  const row = await db
+    .prepare(
+      `SELECT u.id, u.email, u.name, s.expires_at
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ?`,
+    )
+    .bind(tokenHash)
+    .first<{ id: string; email: string; name: string; expires_at: string }>();
+  if (!row || row.expires_at < new Date().toISOString()) return null;
+  return { id: row.id, email: row.email, name: row.name };
+}

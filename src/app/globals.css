@@ -1,26 +1,215 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+@import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f4f1e8;
+  --bg-2: #ece7d9;
+  --surface: #fffdf7;
+  --surface-2: #f8f5ec;
+  --ink: #18241b;
+  --ink-2: #3b4a3e;
+  --muted: #6e766a;
+  --border: #e2dccc;
+  --ring: #2d5a3d55;
+
+  --forest: #24503a;
+  --forest-2: #2f6b4a;
+  --moss: #6b8f3c;
+  --sage: #a9bf8c;
+  --terra: #c4673d;
+  --sun: #e0a234;
+  --water: #3a7fa3;
+  --soil: #8a5a3b;
+  --berry: #9b3a5a;
+
+  --font-geist-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-geist-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-fraunces: "Fraunces", Georgia, Cambria, serif;
+
+  --shadow: 0 1px 2px rgb(24 36 27 / 0.04), 0 4px 16px -4px rgb(24 36 27 / 0.08);
+  --shadow-lg: 0 10px 40px -10px rgb(24 36 27 / 0.25);
+}
+
+.dark {
+  --bg: #0d130f;
+  --bg-2: #121a15;
+  --surface: #151e18;
+  --surface-2: #1a251e;
+  --ink: #e7eee4;
+  --ink-2: #c3cec0;
+  --muted: #8d9a8a;
+  --border: #243028;
+  --ring: #7fbf8e55;
+
+  --forest: #7fbf8e;
+  --forest-2: #5fa673;
+  --moss: #9cc25f;
+  --sage: #5b7349;
+  --terra: #e08a5f;
+  --sun: #f0b84f;
+  --water: #62a9cf;
+  --soil: #c08a63;
+  --berry: #d0698d;
+
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px -4px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 10px 40px -10px rgb(0 0 0 / 0.6);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-bg: var(--bg);
+  --color-bg-2: var(--bg-2);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-forest: var(--forest);
+  --color-forest-2: var(--forest-2);
+  --color-moss: var(--moss);
+  --color-sage: var(--sage);
+  --color-terra: var(--terra);
+  --color-sun: var(--sun);
+  --color-water: var(--water);
+  --color-soil: var(--soil);
+  --color-berry: var(--berry);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-fraunces);
+  --shadow-card: var(--shadow);
+  --shadow-float: var(--shadow-lg);
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-shimmer: shimmer 2s linear infinite;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* soft ambient light */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.6;
+  background-image: radial-gradient(circle at 20% 10%, color-mix(in oklab, var(--moss) 10%, transparent), transparent 40%),
+    radial-gradient(circle at 90% 80%, color-mix(in oklab, var(--sun) 8%, transparent), transparent 45%);
+}
+
+::selection {
+  background: color-mix(in oklab, var(--moss) 35%, transparent);
+}
+
+.font-display {
+  font-family: var(--font-fraunces), Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+.scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+.scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--bg-2) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+/* Leaflet theming */
+.leaflet-container {
+  font-family: inherit;
+  background: var(--bg-2);
+}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+}
+.leaflet-control-zoom a,
+.leaflet-bar a {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  border-color: var(--border) !important;
+}
+.leaflet-tooltip.feature-label {
+  background: color-mix(in oklab, var(--surface) 88%, transparent);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.leaflet-tooltip.feature-label::before { display: none; }
+.emoji-marker {
+  font-size: 22px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.35));
+}
+
+input[type="range"] { accent-color: var(--forest); }
+input[type="checkbox"] { accent-color: var(--forest); }
+
+select,
+input[type="date"],
+input[type="month"],
+input[type="time"] {
+  color-scheme: light;
+}
+
+html.dark select,
+.dark select,
+html.dark input[type="date"],
+.dark input[type="date"],
+html.dark input[type="month"],
+.dark input[type="month"],
+html.dark input[type="time"],
+.dark input[type="time"] {
+  color-scheme: dark;
+}
+
+select option,
+select optgroup {
+  background-color: #fffdf7;
+  color: #18241b;
+}
+
+html.dark select option,
+html.dark select optgroup,
+.dark select option,
+.dark select optgroup {
+  background-color: #151e18;
+  color: #e7eee4;
+}
+
+@media print {
+  aside, header, nav, .no-print { display: none !important; }
+  body::before { display: none; }
 }

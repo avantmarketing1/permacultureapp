@@ -1,0 +1,17 @@
+import type { MetadataRoute } from "next";
+
+export const dynamic = "force-static";
+
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: "Canopy — Permaculture Farm Planner",
+    short_name: "Canopy",
+    description: "Plan and manage your regenerative farm.",
+    start_url: "/app",
+    scope: "/app/",
+    display: "standalone",
+    background_color: "#f4f1e8",
+    theme_color: "#24503a",
+    icons: [{ src: "/app/icon.svg", sizes: "any", type: "image/svg+xml" }],
+  };
+}
