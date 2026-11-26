@@ -5,51 +5,51 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #f4f1e8;
-  --bg-2: #ece7d9;
-  --surface: #fffdf7;
-  --surface-2: #f8f5ec;
-  --ink: #18241b;
-  --ink-2: #3b4a3e;
-  --muted: #6e766a;
-  --border: #e2dccc;
-  --ring: #2d5a3d55;
+  --bg: #fbf8f2;
+  --bg-2: #f5efe3;
+  --surface: #ffffff;
+  --surface-2: #fbf8f2;
+  --ink: #2b2a26;
+  --ink-2: #4a4740;
+  --muted: #6e6a60;
+  --border: #eae0cc;
+  --ring: #1f3a2e55;
 
-  --forest: #24503a;
-  --forest-2: #2f6b4a;
-  --moss: #6b8f3c;
-  --sage: #a9bf8c;
-  --terra: #c4673d;
-  --sun: #e0a234;
+  --forest: #1f3a2e;
+  --forest-2: #2a4a3a;
+  --moss: #4f6f46;
+  --sage: #8fa77e;
+  --terra: #a9542d;
+  --sun: #c8892f;
   --water: #3a7fa3;
   --soil: #8a5a3b;
   --berry: #9b3a5a;
 
-  --font-geist-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-geist-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   --font-fraunces: "Fraunces", Georgia, Cambria, serif;
 
-  --shadow: 0 1px 2px rgb(24 36 27 / 0.04), 0 4px 16px -4px rgb(24 36 27 / 0.08);
-  --shadow-lg: 0 10px 40px -10px rgb(24 36 27 / 0.25);
+  --shadow: 0 1px 2px rgb(13 26 20 / 0.05), 0 4px 16px -4px rgb(13 26 20 / 0.09);
+  --shadow-lg: 0 10px 40px -10px rgb(13 26 20 / 0.28);
 }
 
 .dark {
-  --bg: #0d130f;
-  --bg-2: #121a15;
-  --surface: #151e18;
-  --surface-2: #1a251e;
-  --ink: #e7eee4;
-  --ink-2: #c3cec0;
-  --muted: #8d9a8a;
-  --border: #243028;
-  --ring: #7fbf8e55;
+  --bg: #0d1a14;
+  --bg-2: #13261d;
+  --surface: #172d22;
+  --surface-2: #1f3a2e;
+  --ink: #fbf8f2;
+  --ink-2: #dfe7d6;
+  --muted: #9eb2a3;
+  --border: #2a4a3a;
+  --ring: #dda55255;
 
-  --forest: #7fbf8e;
-  --forest-2: #5fa673;
+  --forest: #8fa77e;
+  --forest-2: #6f8f61;
   --moss: #9cc25f;
   --sage: #5b7349;
   --terra: #e08a5f;
-  --sun: #f0b84f;
+  --sun: #dda552;
   --water: #62a9cf;
   --soil: #c08a63;
   --berry: #d0698d;

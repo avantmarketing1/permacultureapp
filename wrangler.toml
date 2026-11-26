@@ -2,16 +2,16 @@ name = "canopy-permaculture"
 main = "worker.ts"
 compatibility_date = "2025-04-01"
 
+# Attach to fieldtoforestfarm.com.au/app* (must be top-level above [assets] in TOML!)
+routes = [
+  { pattern = "fieldtoforestfarm.com.au/app*", zone_name = "fieldtoforestfarm.com.au" },
+  { pattern = "www.fieldtoforestfarm.com.au/app*", zone_name = "fieldtoforestfarm.com.au" }
+]
+
 [assets]
 directory = "./out"
 binding = "ASSETS"
 run_worker_first = true
-
-# Attach to fieldtoforestfarm.com/app* (more specific route wins over the main website Worker):
-routes = [
-  { pattern = "fieldtoforestfarm.com/app*", zone_name = "fieldtoforestfarm.com" },
-  { pattern = "www.fieldtoforestfarm.com/app*", zone_name = "fieldtoforestfarm.com" }
-]
 
 [[d1_databases]]
 binding = "DB"

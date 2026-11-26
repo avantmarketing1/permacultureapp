@@ -102,6 +102,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <span className="text-lg">{SEASON_META[season].emoji}</span> {season}
         </div>
         <p className="mt-1 leading-relaxed text-muted line-clamp-3">{SEASON_META[season].tip}</p>
+        <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between text-[11px]">
+          <a href="/" className="font-semibold text-forest hover:underline">
+            ← Field to Forest Farm
+          </a>
+          <a href="/consulting" className="text-muted hover:text-ink">
+            Consulting
+          </a>
+        </div>
       </div>
     </div>
   );
