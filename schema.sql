@@ -50,3 +50,13 @@ CREATE TABLE IF NOT EXISTS farm_items (
   PRIMARY KEY (user_id, collection, id)
 );
 CREATE INDEX IF NOT EXISTS idx_farm_items_user_col ON farm_items(user_id, collection, sort_idx);
+
+
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id);

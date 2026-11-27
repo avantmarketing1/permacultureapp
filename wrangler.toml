@@ -17,3 +17,13 @@ run_worker_first = true
 binding = "DB"
 database_name = "canopy-db"
 database_id = "9619ce57-77e4-4956-bd6f-4c3d1b1a2650"
+
+[vars]
+SITE_URL = "https://fieldtoforestfarm.com.au"
+AWS_REGION = "ap-southeast-2"
+MAIL_FROM_EMAIL = "hello@fieldtoforestfarm.com.au"
+MAIL_FROM_NAME = "Canopy · Field to Forest Farm"
+
+# Set AWS SES secrets for Forgot Password emails:
+#   npx wrangler secret put AWS_ACCESS_KEY_ID
+#   npx wrangler secret put AWS_SECRET_ACCESS_KEY

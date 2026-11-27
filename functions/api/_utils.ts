@@ -15,6 +15,12 @@ export interface D1Database {
 
 export interface Env {
   DB?: D1Database;
+  SITE_URL?: string;
+  AWS_REGION?: string;
+  AWS_ACCESS_KEY_ID?: string;
+  AWS_SECRET_ACCESS_KEY?: string;
+  MAIL_FROM_EMAIL?: string;
+  MAIL_FROM_NAME?: string;
 }
 
 export interface PagesContext {
@@ -74,6 +80,7 @@ export async function ensureSchema(db: D1Database) {
     db.prepare(`CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TEXT NOT NULL, created_at TEXT NOT NULL)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS farms (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL DEFAULT 'My Farm', owner TEXT NOT NULL DEFAULT '', lat REAL NOT NULL DEFAULT -28.6955, lng REAL NOT NULL DEFAULT 153.3352, address TEXT NOT NULL DEFAULT '', climate TEXT NOT NULL DEFAULT 'subtropical', area_ha REAL NOT NULL DEFAULT 2, currency TEXT NOT NULL DEFAULT 'AUD', elevation REAL, onboarded INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS farm_items (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, collection TEXT NOT NULL, id TEXT NOT NULL, sort_idx INTEGER NOT NULL DEFAULT 0, data_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, collection, id))`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL)`),
   ]);
   schemaReady = true;
 }

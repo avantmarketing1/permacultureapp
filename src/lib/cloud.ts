@@ -180,6 +180,79 @@ export async function authenticateCloud(
   }
 }
 
+/** Request a password reset email (`POST /app/api/auth/forgot`). */
+export async function requestPasswordReset(emailInput: string): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const email = emailInput.trim().toLowerCase();
+  if (!email || !email.includes("@")) {
+    return { ok: false, error: "Please enter a valid email address." };
+  }
+  try {
+    const res = await fetch(`${API_BASE}/auth/forgot`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const j = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+    if (!res.ok) return { ok: false, error: j.error || "Could not send password reset email." };
+    return { ok: true, message: j.message || "Password reset email sent." };
+  } catch {
+    return { ok: false, error: "Network error — please try again." };
+  }
+}
+
+/** Complete a password reset using an emailed token (`POST /app/api/auth/reset`). */
+export async function completePasswordReset(
+  token: string,
+  password: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!password || password.length < 6) {
+    return { ok: false, error: "New password must be at least 6 characters." };
+  }
+  try {
+    const res = await fetch(`${API_BASE}/auth/reset`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: token.trim(), password }),
+    });
+    const j = (await res.json().catch(() => ({}))) as { token?: string; user?: CloudUser; error?: string };
+    if (!res.ok || !j.token || !j.user) {
+      return { ok: false, error: j.error || "Could not reset password. Your link may have expired." };
+    }
+    useCloud.getState().setSession(j.token, j.user);
+    await pullFromCloud();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Network error — please try again." };
+  }
+}
+
+/** Change password while signed in (`POST /app/api/auth/change-password`). */
+export async function changeCloudPassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const token = useCloud.getState().token;
+  if (!token) return { ok: false, error: "You must be signed in." };
+  if (!newPassword || newPassword.length < 6) {
+    return { ok: false, error: "New password must be at least 6 characters." };
+  }
+  try {
+    const res = await fetch(`${API_BASE}/auth/change-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    const j = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+    if (!res.ok) return { ok: false, error: j.error || "Could not update password." };
+    return { ok: true, message: j.message || "Password updated." };
+  } catch {
+    return { ok: false, error: "Network error — please try again." };
+  }
+}
+
 /** Subscribe once to auto-push local store edits to the cloud (debounced 1.0s). */
 let subscribed = false;
 export function initCloudAutoSync() {

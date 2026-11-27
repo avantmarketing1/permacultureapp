@@ -2,18 +2,48 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Cloud, LogOut, RefreshCw, Check, ArrowRight } from "lucide-react";
-import { authenticateCloud, pullFromCloud, pushToCloud, useCloud } from "@/lib/cloud";
+import { Cloud, LogOut, RefreshCw, Check, ArrowRight, KeyRound, Mail, ArrowLeft } from "lucide-react";
+import {
+  authenticateCloud,
+  changeCloudPassword,
+  completePasswordReset,
+  pullFromCloud,
+  pushToCloud,
+  requestPasswordReset,
+  useCloud,
+} from "@/lib/cloud";
 import { Badge, Button, Field, Input, Modal, Tabs } from "./ui";
 import { Logo } from "./logo";
 
+function readResetTokenFromUrl(): string {
+  if (typeof window === "undefined") return "";
+  const sp = new URLSearchParams(window.location.search);
+  return (sp.get("reset") || "").trim();
+}
+
+function clearResetTokenFromUrl() {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.has("reset")) {
+    url.searchParams.delete("reset");
+    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+  }
+}
+
 export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user, token, status, lastSyncedAt, error, setSession } = useCloud();
-  const [mode, setMode] = React.useState<"login" | "register">("register");
+  const [mode, setMode] = React.useState<"login" | "register">("login");
+  const [view, setView] = React.useState<"auth" | "forgot">("auth");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [name, setName] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+
+  // Change password state (signed-in users)
+  const [showChangePw, setShowChangePw] = React.useState(false);
+  const [currentPw, setCurrentPw] = React.useState("");
+  const [newPw, setNewPw] = React.useState("");
+  const [pwLoading, setPwLoading] = React.useState(false);
 
   const submit = async () => {
     setLoading(true);
@@ -27,6 +57,39 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
       onClose();
     } finally {
       setLoading(false);
+    }
+  };
+
+  const submitForgot = async () => {
+    setLoading(true);
+    try {
+      const res = await requestPasswordReset(email);
+      if (!res.ok) {
+        toast.error(res.error || "Could not send reset email.");
+        return;
+      }
+      toast.success(res.message || "Reset link sent — check your inbox.");
+      setView("auth");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitChangePw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwLoading(true);
+    try {
+      const res = await changeCloudPassword(currentPw, newPw);
+      if (!res.ok) {
+        toast.error(res.error || "Could not update password.");
+        return;
+      }
+      toast.success("Password updated!");
+      setCurrentPw("");
+      setNewPw("");
+      setShowChangePw(false);
+    } finally {
+      setPwLoading(false);
     }
   };
 
@@ -72,8 +135,54 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
             <Button variant="secondary" onClick={() => pullFromCloud()} loading={status === "syncing"}>
               Restore from cloud
             </Button>
+            <Button variant="secondary" onClick={() => setShowChangePw((v) => !v)}>
+              <KeyRound className="h-4 w-4" /> Change password
+            </Button>
             <Button variant="ghost" onClick={logout} className="ml-auto text-terra">
               <LogOut className="h-4 w-4" /> Sign out
+            </Button>
+          </div>
+
+          {showChangePw && (
+            <form onSubmit={submitChangePw} className="rounded-2xl border border-border bg-surface-2 p-4 space-y-3">
+              <div className="text-xs font-semibold text-ink">Update Account Password</div>
+              <Field label="Current password">
+                <Input type="password" required value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} placeholder="••••••••" />
+              </Field>
+              <Field label="New password" hint="Minimum 6 characters">
+                <Input type="password" required minLength={6} value={newPw} onChange={(e) => setNewPw(e.target.value)} placeholder="••••••••" />
+              </Field>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="ghost" onClick={() => setShowChangePw(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" loading={pwLoading}>
+                  Save new password
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+      ) : view === "forgot" ? (
+        <div className="space-y-4">
+          <p className="text-xs text-muted">
+            Enter your account email and we&apos;ll send you a one-time link to set a new password.
+          </p>
+          <Field label="Email">
+            <Input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submitForgot()}
+              placeholder="you@example.com"
+            />
+          </Field>
+          <div className="flex items-center justify-between pt-2">
+            <Button variant="ghost" onClick={() => setView("auth")}>
+              <ArrowLeft className="h-4 w-4" /> Back to sign in
+            </Button>
+            <Button onClick={submitForgot} loading={loading}>
+              <Mail className="h-4 w-4" /> Send reset link
             </Button>
           </div>
         </div>
@@ -104,6 +213,17 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
               placeholder="••••••••"
             />
           </Field>
+          {mode === "login" && (
+            <div className="text-right -mt-2">
+              <button
+                type="button"
+                onClick={() => setView("forgot")}
+                className="text-xs font-medium text-forest hover:underline cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            </div>
+          )}
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs text-muted flex items-center gap-1">
               <Check className="h-3.5 w-3.5 text-forest" /> Synced automatically to cloud
@@ -118,18 +238,31 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
   );
 }
 
-/** Mandatory full-screen account creation / sign-in gate before accessing the farm. */
+/** Mandatory full-screen account creation / sign-in / password reset gate before accessing the farm. */
 export function AccountGate() {
-  const [mode, setMode] = React.useState<"register" | "login">("register");
+  const [mode, setMode] = React.useState<"register" | "login">("login");
+  const [view, setView] = React.useState<"auth" | "forgot" | "reset">("auth");
+  const [resetToken, setResetToken] = React.useState("");
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [confirmPassword, setConfirmPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
+  const [info, setInfo] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const token = readResetTokenFromUrl();
+    if (token) {
+      setResetToken(token);
+      setView("reset");
+    }
+  }, []);
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setErr(null);
+    setInfo(null);
     setLoading(true);
     try {
       const res = await authenticateCloud(mode, { email, password, name });
@@ -138,6 +271,49 @@ export function AccountGate() {
         return;
       }
       toast.success(mode === "register" ? "Account created — cloud sync enabled!" : "Welcome back — synced with cloud!");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitForgot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    setInfo(null);
+    setLoading(true);
+    try {
+      const res = await requestPasswordReset(email);
+      if (!res.ok) {
+        setErr(res.error || "Could not send password reset email.");
+        return;
+      }
+      setInfo(res.message || "Check your email for a password reset link.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    setInfo(null);
+    if (password.length < 6) {
+      setErr("New password must be at least 6 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErr("Passwords do not match.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await completePasswordReset(resetToken, password);
+      if (!res.ok) {
+        setErr(res.error || "Could not reset password.");
+        return;
+      }
+      clearResetTokenFromUrl();
+      toast.success("Password updated — welcome back to Canopy!");
     } finally {
       setLoading(false);
     }
@@ -153,67 +329,183 @@ export function AccountGate() {
       <div className="relative w-full max-w-md rounded-[28px] border border-border bg-surface/95 p-8 sm:p-10 shadow-float backdrop-blur-xl">
         <div className="text-center mb-6">
           <Logo className="mx-auto h-14 w-14 animate-float" />
-          <h1 className="mt-4 font-display text-3xl font-semibold text-ink">Welcome to Canopy</h1>
+          <h1 className="mt-4 font-display text-3xl font-semibold text-ink">
+            {view === "forgot" ? "Reset your password" : view === "reset" ? "Choose a new password" : "Welcome to Canopy"}
+          </h1>
           <p className="mt-1.5 text-sm text-muted">
-            Create your account to design and manage your permaculture farm — automatically synced to the cloud.
+            {view === "forgot"
+              ? "Enter your account email and we'll send you a secure one-time reset link."
+              : view === "reset"
+                ? "Set a new password for your Canopy account to sign right back in."
+                : "Sign in or create your account to design and manage your permaculture farm."}
           </p>
         </div>
 
-        <Tabs
-          value={mode}
-          onChange={(m) => {
-            setMode(m);
-            setErr(null);
-          }}
-          tabs={[
-            { id: "register", label: "Create account" },
-            { id: "login", label: "Sign in" },
-          ]}
-        />
-
-        <form onSubmit={submit} className="mt-5 space-y-4">
-          {mode === "register" && (
-            <Field label="Your name">
+        {view === "forgot" ? (
+          <form onSubmit={submitForgot} className="space-y-4">
+            <Field label="Email address">
               <Input
+                type="email"
+                required
                 autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Alex"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
                 className="h-11"
               />
             </Field>
-          )}
-          <Field label="Email address">
-            <Input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="h-11"
-            />
-          </Field>
-          <Field label="Password" hint="Minimum 6 characters">
-            <Input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="h-11"
-            />
-          </Field>
 
-          {err && (
-            <div className="rounded-xl border border-terra/40 bg-terra/10 px-3.5 py-2.5 text-xs font-medium text-terra">
-              {err}
-            </div>
-          )}
+            {err && (
+              <div className="rounded-xl border border-terra/40 bg-terra/10 px-3.5 py-2.5 text-xs font-medium text-terra">
+                {err}
+              </div>
+            )}
+            {info && (
+              <div className="rounded-xl border border-forest/30 bg-forest/10 px-3.5 py-2.5 text-xs font-medium text-forest">
+                {info}
+              </div>
+            )}
 
-          <Button type="submit" size="lg" className="w-full justify-center" loading={loading}>
-            {mode === "register" ? "Create account & continue" : "Sign in to my farm"} <ArrowRight className="h-4 w-4" />
-          </Button>
-        </form>
+            <Button type="submit" size="lg" className="w-full justify-center" loading={loading}>
+              <Mail className="h-4 w-4" /> Send password reset link
+            </Button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setView("auth");
+                setErr(null);
+                setInfo(null);
+              }}
+              className="w-full text-center text-xs font-medium text-muted hover:text-ink cursor-pointer pt-1"
+            >
+              ← Back to sign in
+            </button>
+          </form>
+        ) : view === "reset" ? (
+          <form onSubmit={submitReset} className="space-y-4">
+            <Field label="New password" hint="Minimum 6 characters">
+              <Input
+                type="password"
+                required
+                autoFocus
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="h-11"
+              />
+            </Field>
+            <Field label="Confirm new password">
+              <Input
+                type="password"
+                required
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="••••••••"
+                className="h-11"
+              />
+            </Field>
+
+            {err && (
+              <div className="rounded-xl border border-terra/40 bg-terra/10 px-3.5 py-2.5 text-xs font-medium text-terra">
+                {err}
+              </div>
+            )}
+
+            <Button type="submit" size="lg" className="w-full justify-center" loading={loading}>
+              <KeyRound className="h-4 w-4" /> Save new password &amp; sign in
+            </Button>
+
+            <button
+              type="button"
+              onClick={() => {
+                clearResetTokenFromUrl();
+                setView("auth");
+                setErr(null);
+              }}
+              className="w-full text-center text-xs font-medium text-muted hover:text-ink cursor-pointer pt-1"
+            >
+              ← Back to sign in
+            </button>
+          </form>
+        ) : (
+          <>
+            <Tabs
+              value={mode}
+              onChange={(m) => {
+                setMode(m);
+                setErr(null);
+                setInfo(null);
+              }}
+              tabs={[
+                { id: "login", label: "Sign in" },
+                { id: "register", label: "Create account" },
+              ]}
+            />
+
+            <form onSubmit={submit} className="mt-5 space-y-4">
+              {mode === "register" && (
+                <Field label="Your name">
+                  <Input
+                    autoFocus
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Alex"
+                    className="h-11"
+                  />
+                </Field>
+              )}
+              <Field label="Email address">
+                <Input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="h-11"
+                />
+              </Field>
+              <Field label="Password" hint="Minimum 6 characters">
+                <Input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="h-11"
+                />
+              </Field>
+
+              {mode === "login" && (
+                <div className="text-right -mt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setView("forgot");
+                      setErr(null);
+                      setInfo(null);
+                    }}
+                    className="text-xs font-medium text-forest hover:underline cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
+
+              {err && (
+                <div className="rounded-xl border border-terra/40 bg-terra/10 px-3.5 py-2.5 text-xs font-medium text-terra">
+                  {err}
+                </div>
+              )}
+
+              <Button type="submit" size="lg" className="w-full justify-center" loading={loading}>
+                {mode === "register" ? "Create account & continue" : "Sign in to my farm"} <ArrowRight className="h-4 w-4" />
+              </Button>
+            </form>
+          </>
+        )}
 
         <div className="mt-5 flex items-center justify-center gap-1.5 text-xs text-muted">
           <Cloud className="h-3.5 w-3.5 text-forest" />

@@ -1,12 +1,14 @@
-import { json, optionsResponse, type D1Database, type PagesContext } from "./functions/api/_utils";
+import { json, optionsResponse, type Env, type PagesContext } from "./functions/api/_utils";
 import { onRequestPost as registerPost } from "./functions/api/auth/register";
 import { onRequestPost as loginPost } from "./functions/api/auth/login";
 import { onRequestPost as logoutPost } from "./functions/api/auth/logout";
 import { onRequestGet as meGet } from "./functions/api/auth/me";
+import { onRequestPost as forgotPost } from "./functions/api/auth/forgot";
+import { onRequestPost as resetPost } from "./functions/api/auth/reset";
+import { onRequestPost as changePasswordPost } from "./functions/api/auth/change-password";
 import { onRequestGet as farmGet, onRequestPut as farmPut } from "./functions/api/farm";
 
-export interface WorkerEnv {
-  DB?: D1Database;
+export interface WorkerEnv extends Env {
   ASSETS: { fetch(request: Request | string): Promise<Response> };
 }
 
@@ -25,6 +27,9 @@ export default {
       if (apiPath === "/api/auth/login" && method === "POST") return loginPost(ctx);
       if (apiPath === "/api/auth/logout" && method === "POST") return logoutPost(ctx);
       if (apiPath === "/api/auth/me" && method === "GET") return meGet(ctx);
+      if (apiPath === "/api/auth/forgot" && method === "POST") return forgotPost(ctx);
+      if (apiPath === "/api/auth/reset" && method === "POST") return resetPost(ctx);
+      if (apiPath === "/api/auth/change-password" && method === "POST") return changePasswordPost(ctx);
       if (apiPath === "/api/farm" && method === "GET") return farmGet(ctx);
       if (apiPath === "/api/farm" && method === "PUT") return farmPut(ctx);
 
