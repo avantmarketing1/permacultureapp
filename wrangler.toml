@@ -2,10 +2,10 @@ name = "canopy-permaculture"
 main = "worker.ts"
 compatibility_date = "2025-04-01"
 
-# Attach to fieldtoforestfarm.com.au/app* (must be top-level above [assets] in TOML!)
+# Attach to fieldtoforestfarm.com.au/permaculture/app* (must be top-level above [assets] in TOML!)
 routes = [
-  { pattern = "fieldtoforestfarm.com.au/app*", zone_name = "fieldtoforestfarm.com.au" },
-  { pattern = "www.fieldtoforestfarm.com.au/app*", zone_name = "fieldtoforestfarm.com.au" }
+  { pattern = "fieldtoforestfarm.com.au/permaculture/app*", zone_name = "fieldtoforestfarm.com.au" },
+  { pattern = "www.fieldtoforestfarm.com.au/permaculture/app*", zone_name = "fieldtoforestfarm.com.au" }
 ]
 
 [assets]

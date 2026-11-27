@@ -68,9 +68,9 @@ function snapshotFromStore(): Partial<Collections> & { settings: FarmSettings } 
 
 let suppressNextPush = false;
 
-const API_BASE = "/app/api";
+const API_BASE = "/permaculture/app/api";
 
-/** Pull farm state from the cloud (`GET /app/api/farm`). */
+/** Pull farm state from the cloud (`GET /permaculture/app/api/farm`). */
 export async function pullFromCloud(): Promise<boolean> {
   const { token, setStatus, setSynced } = useCloud.getState();
   if (!token) return false;

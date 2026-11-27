@@ -17,10 +17,10 @@ export default {
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
 
-    // 1. Handle API routes under /app/api/* (or /api/* when accessed directly)
-    if (url.pathname.startsWith("/app/api/") || url.pathname.startsWith("/api/")) {
+    // 1. Handle API routes under /permaculture/app/api/* (or /api/* when accessed directly)
+    if (url.pathname.startsWith("/permaculture/app/api/") || url.pathname.startsWith("/api/")) {
       if (method === "OPTIONS") return optionsResponse();
-      const apiPath = url.pathname.replace(/^\/app\/api\//, "/api/").replace(/\/+$/, "");
+      const apiPath = url.pathname.replace(/^\/permaculture\/app\/api\//, "/api/").replace(/\/+$/, "");
       const ctx: PagesContext = { request, env };
 
       if (apiPath === "/api/auth/register" && method === "POST") return registerPost(ctx);
@@ -36,23 +36,24 @@ export default {
       return json({ error: `Not found: ${method} ${apiPath}` }, 404);
     }
 
-    // 2. Redirect bare root "/" to "/app" when visiting worker URL directly
+    // 2. Redirect bare root "/" to "/permaculture/app" when visiting worker URL directly
     if (url.pathname === "/") {
-      return Response.redirect(new URL("/app", url.origin).toString(), 302);
+      return Response.redirect(new URL("/permaculture/app", url.origin).toString(), 302);
     }
 
-    // 3. Strip "/app" prefix so Next.js static export in ./out is served at /app/*
+    // 3. Strip "/permaculture/app" prefix so Next.js static export in ./out is served at /permaculture/app/*
+    const basePath = "/permaculture/app";
     let assetPath = url.pathname;
-    if (assetPath === "/app") {
+    if (assetPath === basePath) {
       assetPath = "/";
-    } else if (assetPath.startsWith("/app/")) {
-      assetPath = assetPath.slice(4) || "/";
+    } else if (assetPath.startsWith(`${basePath}/`)) {
+      assetPath = assetPath.slice(basePath.length) || "/";
     }
 
     const assetUrl = new URL(assetPath + url.search, url.origin);
     let res = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
 
-    // Clean URL fallback for static export (e.g. /app/map -> /map.html)
+    // Clean URL fallback for static export (e.g. /permaculture/app/map -> /map.html)
     if (res.status === 404 && !assetPath.includes(".")) {
       const htmlUrl = new URL(assetPath.replace(/\/+$/, "") + ".html" + url.search, url.origin);
       const htmlRes = await env.ASSETS.fetch(new Request(htmlUrl.toString(), request));

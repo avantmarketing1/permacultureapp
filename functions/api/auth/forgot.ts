@@ -67,7 +67,7 @@ export async function onRequestPost(ctx: PagesContext): Promise<Response> {
     .run();
 
   const origin = (ctx.env.SITE_URL || new URL(ctx.request.url).origin || "https://fieldtoforestfarm.com.au").replace(/\/+$/, "");
-  const resetUrl = `${origin}/app?reset=${encodeURIComponent(token)}`;
+  const resetUrl = `${origin}/permaculture/app?reset=${encodeURIComponent(token)}`;
   const fromEmail = ctx.env.MAIL_FROM_EMAIL || "hello@fieldtoforestfarm.com.au";
   const fromName = ctx.env.MAIL_FROM_NAME || "Canopy · Field to Forest Farm";
   const greeting = user.name ? `Hi ${user.name},` : "Hi,";

@@ -95,7 +95,7 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
 
   const logout = async () => {
     if (token) {
-      fetch("/app/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+      fetch("/permaculture/app/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
     }
     setSession(null, null);
     toast.success("Signed out of your account");

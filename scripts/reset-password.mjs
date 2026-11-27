@@ -36,4 +36,4 @@ const cmd = process.platform === "win32" ? "npx.cmd" : "npx";
 execFileSync(cmd, ["wrangler", "d1", "execute", "canopy-db", targetFlag, "--command", sql], {
   stdio: "inherit",
 });
-console.log("Done! You can now sign in with your new password at https://fieldtoforestfarm.com.au/app");
+console.log("Done! You can now sign in with your new password at https://fieldtoforestfarm.com.au/permaculture/app");

@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  basePath: "/app",
+  basePath: "/permaculture/app",
   output: "export",
   images: { unoptimized: true },
 };

@@ -270,7 +270,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
+      navigator.serviceWorker.register("/permaculture/app/sw.js", { scope: "/permaculture/app/" }).catch(() => {});
     }
   }, []);
 
