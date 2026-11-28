@@ -1,4 +1,4 @@
-import { ensureSchema, hashPassword, json, optionsResponse, randomHex, sha256Hex, type PagesContext } from "../_utils";
+import { buildLandownerSessionCookie, ensureSchema, hashPassword, json, optionsResponse, randomHex, sha256Hex, type PagesContext } from "../_utils";
 
 export const onRequestOptions = () => optionsResponse();
 
@@ -39,5 +39,9 @@ export async function onRequestPost(ctx: PagesContext): Promise<Response> {
       .bind(tokenHash, userId, expires, now),
   ]);
 
-  return json({ token, user: { id: userId, email, name } });
+  return json(
+    { token, user: { id: userId, email, name } },
+    200,
+    { "Set-Cookie": buildLandownerSessionCookie(token, ctx.request.url) },
+  );
 }

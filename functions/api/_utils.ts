@@ -34,11 +34,44 @@ const CORS = {
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
 };
 
-export function json(data: unknown, status = 200): Response {
+export const SHARED_LANDOWNER_COOKIE = "ftf_landowner_session";
+const SESSION_MAX_AGE = 90 * 86400;
+
+export function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS },
+    headers: { "Content-Type": "application/json", ...CORS, ...(extraHeaders ?? {}) },
   });
+}
+
+export function extractCookie(cookieHeader: string | null | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return null;
+}
+
+export function buildLandownerSessionCookie(token: string, requestUrl: string): string {
+  const isHttps = requestUrl.startsWith("https://");
+  const attrs = [
+    `${SHARED_LANDOWNER_COOKIE}=${encodeURIComponent(token)}`,
+    "Path=/",
+    `Max-Age=${SESSION_MAX_AGE}`,
+    "HttpOnly",
+    "SameSite=Lax",
+  ];
+  if (isHttps) attrs.push("Secure");
+  return attrs.join("; ");
+}
+
+export function buildClearLandownerCookie(requestUrl: string): string {
+  const isHttps = requestUrl.startsWith("https://");
+  const attrs = [`${SHARED_LANDOWNER_COOKIE}=`, "Path=/", "Max-Age=0", "HttpOnly", "SameSite=Lax"];
+  if (isHttps) attrs.push("Secure");
+  return attrs.join("; ");
 }
 
 export const optionsResponse = () => new Response(null, { status: 204, headers: CORS });
@@ -85,12 +118,20 @@ export async function ensureSchema(db: D1Database) {
   schemaReady = true;
 }
 
-export async function getAuthUser(ctx: PagesContext): Promise<{ id: string; email: string; name: string } | null> {
+export function extractSessionToken(request: Request): string {
+  const auth = request.headers.get("Authorization") ?? "";
+  if (auth.startsWith("Bearer ")) {
+    const t = auth.slice(7).trim();
+    if (t) return t;
+  }
+  return extractCookie(request.headers.get("cookie"), SHARED_LANDOWNER_COOKIE) ?? "";
+}
+
+export async function getAuthUser(ctx: PagesContext): Promise<{ id: string; email: string; name: string; token?: string } | null> {
   const db = ctx.env.DB;
   if (!db) return null;
   await ensureSchema(db);
-  const auth = ctx.request.headers.get("Authorization") ?? "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  const token = extractSessionToken(ctx.request);
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
   const row = await db
@@ -102,5 +143,5 @@ export async function getAuthUser(ctx: PagesContext): Promise<{ id: string; emai
     .bind(tokenHash)
     .first<{ id: string; email: string; name: string; expires_at: string }>();
   if (!row || row.expires_at < new Date().toISOString()) return null;
-  return { id: row.id, email: row.email, name: row.name };
+  return { id: row.id, email: row.email, name: row.name, token };
 }

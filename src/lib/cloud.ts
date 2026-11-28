@@ -269,8 +269,22 @@ export function initCloudAutoSync() {
       } catch {
         /* ignore */
       }
+      useCloud.getState().setHydrated();
+    } else {
+      // Check unified Field to Forest Landowner SSO cookie (e.g. if user signed in via /rainforest/app)
+      fetch(`${API_BASE}/auth/me`, { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { token?: string; user?: CloudUser } | null) => {
+          if (j?.token && j?.user) {
+            useCloud.getState().setSession(j.token, j.user);
+            pullFromCloud();
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          useCloud.getState().setHydrated();
+        });
     }
-    useCloud.getState().setHydrated();
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     useFarm.subscribe(() => {
