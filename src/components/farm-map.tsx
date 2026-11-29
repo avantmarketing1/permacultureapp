@@ -6,8 +6,8 @@ import "@geoman-io/leaflet-geoman-free";
 import { toast } from "sonner";
 import {
   AlertTriangle, Check, CheckCircle2, Compass, Crosshair, Download, Eye, EyeOff, FileSpreadsheet,
-  FileText, LandPlot, Locate, Loader2, Mountain, Navigation, Pencil, Ruler, SlidersHorizontal, Sun,
-  Trash, TreeDeciduous, Undo2, Upload, Waves, X,
+  FileText, LandPlot, Locate, Loader2, Mountain, Navigation, PanelLeftClose, PanelLeftOpen, Pencil,
+  Ruler, Sun, Trash, TreeDeciduous, Undo2, Upload, Waves, X,
 } from "lucide-react";
 import { useAllPlants, useFarm, usePlantLookup } from "@/lib/store";
 import { useCloud } from "@/lib/cloud";
@@ -1141,7 +1141,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
             }}
             className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs font-semibold text-ink shadow-float backdrop-blur-xl hover:border-forest/50"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-forest" />
+            <PanelLeftOpen className="h-3.5 w-3.5 text-forest" />
             <span>Farm Designer</span>
             {parcelStats.hasBoundary && (
               <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
@@ -1186,26 +1186,30 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
           <div className="border-b border-border p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="font-display text-base font-semibold">Farm Designer</div>
-              <div className="flex items-center gap-1">
-                {(Object.keys(TILES) as (keyof typeof TILES)[]).map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => setBasemap(k)}
-                    className={cn("rounded-lg px-2 py-1 text-[11px] font-medium transition", basemap === k ? "bg-forest text-white dark:text-[#0d130f]" : "text-muted hover:bg-bg-2")}
-                  >
-                    {TILES[k].label}
-                  </button>
-                ))}
+              <button
+                type="button"
+                onClick={() => setDesignerOpen(false)}
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg-2/70 px-2 py-1 text-[11px] font-medium text-muted hover:border-forest/40 hover:text-ink transition"
+                aria-label="Minimise Farm Designer"
+                title="Minimise Farm Designer to view full map"
+              >
+                <PanelLeftClose className="h-3.5 w-3.5" />
+                <span>Minimise</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-bg-2 p-1">
+              {(Object.keys(TILES) as (keyof typeof TILES)[]).map((k) => (
                 <button
-                  type="button"
-                  onClick={() => setDesignerOpen(false)}
-                  className="ml-0.5 rounded-lg p-1 text-muted hover:bg-bg-2 hover:text-ink"
-                  aria-label="Hide Farm Designer"
-                  title="Hide Farm Designer"
+                  key={k}
+                  onClick={() => setBasemap(k)}
+                  className={cn(
+                    "rounded-lg py-1 text-[11px] font-medium transition",
+                    basemap === k ? "bg-forest text-white dark:text-[#0d130f] shadow-sm" : "text-muted hover:text-ink",
+                  )}
                 >
-                  <X className="h-4 w-4" />
+                  {TILES[k].label}
                 </button>
-              </div>
+              ))}
             </div>
 
             {/* Dedicated NSW Lot / DP Cadastre & Creeks Lookup */}
