@@ -165,6 +165,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   const mapRef = React.useRef<L.Map | null>(null);
   const tileRef = React.useRef<L.TileLayer | null>(null);
   const parcelLayerRef = React.useRef<L.LayerGroup | null>(null);
+  const overlayLayerRef = React.useRef<L.LayerGroup | null>(null);
   const layersRef = React.useRef<L.LayerGroup | null>(null);
   const sunLayerRef = React.useRef<L.LayerGroup | null>(null);
 
@@ -194,6 +195,15 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   const [dpInput, setDpInput] = React.useState(initialLotDp.dp);
   const [lotLoading, setLotLoading] = React.useState(false);
   const [sharedProps, setSharedProps] = React.useState<SharedPropertyRecord[]>([]);
+  const [activeSharedKeys, setActiveSharedKeys] = React.useState<Record<string, boolean>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem("canopy:sharedOverlays");
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [gpsBusy, setGpsBusy] = React.useState(false);
   const skipNextCenterSyncRef = React.useRef(false);
 
@@ -358,101 +368,81 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     }
   };
 
-  const importSharedProperty = (prop: SharedPropertyRecord) => {
-    const sourceTag = prop.source === "grazing" ? "Synced from Grazing & LPA OS" : "Synced from Rainforest Regen";
-    const sourceLabel = prop.source === "grazing" ? "Grazing OS" : "Rainforest Regen";
+  const sharedOverlayKey = (prop: SharedPropertyRecord) => `${prop.source}:${prop.name}:${prop.lotDp}`;
 
-    // Remove previously synced polygons/creeks from the same source so re-importing stays clean
-    for (const existing of features) {
-      if (existing.notes?.startsWith(sourceTag)) {
-        remove("features", existing.id);
-      }
-    }
-
-    const incomingBoundaryRings = prop.boundaryRings?.length
-      ? prop.boundaryRings.map((ring) =>
-          ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring : [...ring, ring[0]],
-        )
-      : undefined;
-
-    // Add all paddocks / regen zones as editable map polygons
-    let zoneCount = 0;
-    const fitRings: number[][][] = [...(incomingBoundaryRings ?? [])];
-    for (const z of prop.zones ?? []) {
-      if (!z.coordinates || z.coordinates.length < 4) continue;
-      const cat = (z.category in CAT_MAP ? z.category : prop.source === "grazing" ? "paddock" : "zone-5") as FeatureCategory;
-      add("features", {
-        name: z.name,
-        category: cat,
-        geometry: { type: "Polygon", coordinates: [z.coordinates] },
-        notes: z.notes || sourceTag,
-        createdAt: new Date().toISOString(),
-      });
-      fitRings.push(z.coordinates);
-      zoneCount++;
-    }
-
-    // Add any mapped creeks from the shared property if not already present
-    let creekCount = 0;
-    const hasExistingCreeks = features.some(
-      (f) => f.category === "sector-water" && f.notes?.startsWith("NSW Hydrography ("),
+  // Clean up any legacy duplicated Grazing/Regen copies that were previously added into features
+  React.useEffect(() => {
+    const legacySynced = features.filter(
+      (f) =>
+        f.notes?.startsWith("Synced from Grazing & LPA OS") ||
+        f.notes?.startsWith("Synced from Rainforest Regen"),
     );
-    if (!hasExistingCreeks) {
-      for (const c of (prop.creeks ?? []).slice(0, 15)) {
-        if (!c.coordinates || c.coordinates.length < 2) continue;
-        add("features", {
-          name: c.name,
-          category: "sector-water",
-          geometry: { type: "LineString", coordinates: c.coordinates },
-          notes: `${sourceTag} (${c.perenniality})`,
-          createdAt: new Date().toISOString(),
-        });
-        creekCount++;
-      }
+    if (legacySynced.length === 0) return;
+    for (const f of legacySynced) {
+      remove("features", f.id);
+    }
+  }, [features, remove]);
+
+  const toggleSharedOverlay = (prop: SharedPropertyRecord) => {
+    const key = sharedOverlayKey(prop);
+    const nextOn = !activeSharedKeys[key];
+    const nextState = { ...activeSharedKeys, [key]: nextOn };
+    setActiveSharedKeys(nextState);
+    try {
+      window.localStorage.setItem("canopy:sharedOverlays", JSON.stringify(nextState));
+    } catch {
+      /* ignore */
     }
 
-    // Compute boundary area if boundary rings were imported
-    let computedBoundaryHa: number | undefined;
+    const sourceLabel = prop.source === "grazing" ? "Grazing OS" : "Rainforest Regen";
+    if (!nextOn) {
+      toast.info(`Hidden ${prop.name} (${sourceLabel}) overlay`);
+      return;
+    }
+
+    // If farm doesn't have a boundary yet and this shared property has one, adopt it automatically
+    const incomingBoundaryRings =
+      !(settings.boundaryRings && settings.boundaryRings.length > 0) && prop.boundaryRings?.length
+        ? prop.boundaryRings.map((ring) =>
+            ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring : [...ring, ring[0]],
+          )
+        : undefined;
+
     if (incomingBoundaryRings?.length) {
       let m2 = 0;
       for (const r of incomingBoundaryRings) {
         m2 += geometryMeasure({ type: "Polygon", coordinates: [r] }).areaM2 ?? 0;
       }
-      if (m2 > 0) computedBoundaryHa = Math.round((m2 / 10_000) * 100) / 100;
+      const ha = m2 > 0 ? Math.round((m2 / 10_000) * 100) / 100 : prop.areaHa ?? settings.areaHa;
+      skipNextCenterSyncRef.current = true;
+      setShowBoundary(true);
+      updateSettings({
+        lat: prop.lat,
+        lng: prop.lng,
+        lotDp: prop.lotDp || settings.lotDp,
+        boundaryRings: incomingBoundaryRings,
+        areaHa: ha,
+        climate: guessClimate(prop.lat),
+      });
     }
 
-    skipNextCenterSyncRef.current = true;
-    setShowBoundary(true);
-    setHiddenGroups((h) => ({ ...h, Zones: false, Growing: false, Structures: false, Sectors: false }));
-    updateSettings({
-      lat: prop.lat,
-      lng: prop.lng,
-      name: settings.name === "My Farm" ? prop.name : settings.name,
-      address: prop.address || settings.address,
-      lotDp: prop.lotDp || settings.lotDp,
-      boundaryRings: incomingBoundaryRings ?? settings.boundaryRings,
-      areaHa: computedBoundaryHa ?? prop.areaHa ?? settings.areaHa,
-      climate: guessClimate(prop.lat),
-    });
-
+    const fitRings: number[][][] = [
+      ...(prop.boundaryRings ?? []),
+      ...(prop.zones ?? []).map((z) => z.coordinates).filter((c) => c.length >= 4),
+    ];
     if (fitRings.length > 0) {
       fitRingsOnMap(fitRings, [prop.lat, prop.lng]);
-    } else if (settings.boundaryRings?.length) {
-      fitRingsOnMap(settings.boundaryRings, [prop.lat, prop.lng]);
     } else {
       mapRef.current?.flyTo([prop.lat, prop.lng], 16, { duration: 0.8 });
     }
 
-    const parts: string[] = [];
-    if (incomingBoundaryRings?.length) parts.push("property boundary");
-    if (zoneCount) parts.push(`${zoneCount} ${prop.source === "grazing" ? "paddock" : "regen zone"}${zoneCount === 1 ? "" : "s"}`);
-    if (creekCount) parts.push(`${creekCount} creek${creekCount === 1 ? "" : "s"}`);
-
-    if (parts.length > 0) {
-      toast.success(`Imported ${prop.name} (${sourceLabel}): ${parts.join(", ")}`);
-    } else {
-      toast.info(`Centered on ${prop.name} (${sourceLabel}) — no drawn zones or boundary saved in ${sourceLabel} yet.`);
-    }
+    const zCount = prop.zones?.length ?? 0;
+    const itemDesc = zCount
+      ? `${zCount} ${prop.source === "grazing" ? "paddock" : "regen zone"}${zCount === 1 ? "" : "s"}`
+      : prop.boundaryRings?.length
+        ? "property boundary"
+        : "location";
+    toast.success(`Showing ${prop.name} (${sourceLabel} · ${itemDesc})`);
   };
 
   const dropPinAtGps = () => {
@@ -512,6 +502,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
     tileRef.current = L.tileLayer(TILES.satellite.url, { attribution: TILES.satellite.attr, maxZoom: 20 }).addTo(map);
     parcelLayerRef.current = L.layerGroup().addTo(map);
+    overlayLayerRef.current = L.layerGroup().addTo(map);
     layersRef.current = L.layerGroup().addTo(map);
     sunLayerRef.current = L.layerGroup().addTo(map);
 
@@ -621,6 +612,71 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
       } as L.PolylineOptions).addTo(group);
     }
   }, [settings.boundaryRings, showBoundary]);
+
+  // ── Render toggleable Grazing OS & Rainforest Regen overlay layers ──
+  React.useEffect(() => {
+    const group = overlayLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+    const allowInteract = !drawing;
+
+    for (const sp of sharedProps) {
+      if (!activeSharedKeys[sharedOverlayKey(sp)]) continue;
+      const isGrazing = sp.source === "grazing";
+
+      // Draw overlay zones/paddocks (read-only visual overlay, ignored by Geoman edit, click-through while drawing)
+      for (const z of sp.zones ?? []) {
+        if (!z.coordinates || z.coordinates.length < 4) continue;
+        const latlngs: [number, number][] = z.coordinates.map(([lng, lat]) => [lat, lng]);
+        const areaHa = ((geometryMeasure({ type: "Polygon", coordinates: [z.coordinates] }).areaM2 ?? 0) / 10_000).toFixed(2);
+        const color = isGrazing
+          ? z.category === "zone-5"
+            ? "#0ea5e9"
+            : z.category === "zone-4"
+              ? "#ef4444"
+              : z.category === "building"
+                ? "#a16207"
+                : "#84cc16"
+          : z.category === "food-forest"
+            ? "#22c55e"
+            : "#10b981";
+
+        const poly = L.polygon(latlngs, {
+          color,
+          weight: 2.2,
+          dashArray: isGrazing ? "6 4" : "5 3",
+          fillColor: color,
+          fillOpacity: isGrazing ? 0.16 : 0.22,
+          interactive: allowInteract,
+          pmIgnore: true,
+        } as L.PolylineOptions);
+
+        if (allowInteract) {
+          poly.bindTooltip(
+            `${isGrazing ? "🐐" : "🌿"} ${z.name} · ${areaHa} ha (${isGrazing ? "Grazing" : "Rainforest Regen"})`,
+            { sticky: true, className: "feature-label" },
+          );
+        }
+        poly.addTo(group);
+      }
+
+      // Draw overlay creeks if present and not already drawn as NSW hydrography
+      const hasHydro = features.some((f) => f.category === "sector-water" && f.notes?.startsWith("NSW Hydrography ("));
+      if (!hasHydro) {
+        for (const c of (sp.creeks ?? []).slice(0, 15)) {
+          if (!c.coordinates || c.coordinates.length < 2) continue;
+          const latlngs: [number, number][] = c.coordinates.map(([lng, lat]) => [lat, lng]);
+          L.polyline(latlngs, {
+            color: "#38bdf8",
+            weight: 2.2,
+            opacity: 0.85,
+            interactive: false,
+            pmIgnore: true,
+          } as L.PolylineOptions).addTo(group);
+        }
+      }
+    }
+  }, [sharedProps, activeSharedKeys, drawing, features]);
 
   // ── Render features (including True-Scale Canopies & Directional Sector Wedges) ──
   React.useEffect(() => {
@@ -1069,27 +1125,44 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
                 </p>
               )}
               {sharedProps.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {sharedProps.slice(0, 4).map((sp, i) => {
-                    const zCount = sp.zones?.length ?? 0;
-                    const countLabel = zCount
-                      ? ` · ${zCount} ${sp.source === "grazing" ? "paddock" : "zone"}${zCount === 1 ? "" : "s"}`
-                      : sp.boundaryRings?.length
-                        ? " · boundary"
-                        : "";
-                    return (
-                      <button
-                        key={`${sp.source}-${i}`}
-                        type="button"
-                        onClick={() => importSharedProperty(sp)}
-                        className="rounded-md border border-forest/30 bg-forest/10 px-2 py-0.5 text-[10px] font-medium text-forest hover:bg-forest/20"
-                        title={`Import zones, boundary & creeks from ${sp.name}`}
-                      >
-                        ↙ Import {sp.name} ({sp.source === "grazing" ? "Grazing" : "Regen"}
-                        {countLabel})
-                      </button>
-                    );
-                  })}
+                <div className="space-y-1 pt-0.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    Linked Farm Overlays
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {sharedProps.slice(0, 4).map((sp, i) => {
+                      const key = sharedOverlayKey(sp);
+                      const isOn = Boolean(activeSharedKeys[key]);
+                      const zCount = sp.zones?.length ?? 0;
+                      const countLabel = zCount
+                        ? ` · ${zCount} ${sp.source === "grazing" ? "paddock" : "zone"}${zCount === 1 ? "" : "s"}`
+                        : sp.boundaryRings?.length
+                          ? " · boundary"
+                          : "";
+                      return (
+                        <button
+                          key={`${key}-${i}`}
+                          type="button"
+                          onClick={() => toggleSharedOverlay(sp)}
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition",
+                            isOn
+                              ? sp.source === "grazing"
+                                ? "border-lime-500/60 bg-lime-500/20 text-lime-300"
+                                : "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
+                              : "border-border bg-surface-2/70 text-muted hover:border-forest/40 hover:text-ink",
+                          )}
+                          title={`Toggle ${sp.name} (${sp.source === "grazing" ? "Grazing OS" : "Rainforest Regen"}) overlay on/off`}
+                        >
+                          {isOn ? <Eye className="h-3 w-3 shrink-0" /> : <EyeOff className="h-3 w-3 shrink-0" />}
+                          <span>
+                            {sp.source === "grazing" ? "🐐" : "🌿"} {sp.name}
+                            {countLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
