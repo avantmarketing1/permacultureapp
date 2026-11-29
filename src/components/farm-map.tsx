@@ -6,7 +6,7 @@ import "@geoman-io/leaflet-geoman-free";
 import { toast } from "sonner";
 import {
   AlertTriangle, Check, CheckCircle2, Compass, Crosshair, Download, Eye, EyeOff, FileSpreadsheet,
-  FileText, LandPlot, Locate, Loader2, Mountain, Navigation, Pencil, Ruler, Sun,
+  FileText, LandPlot, Locate, Loader2, Mountain, Navigation, Pencil, Ruler, SlidersHorizontal, Sun,
   Trash, TreeDeciduous, Undo2, Upload, Waves, X,
 } from "lucide-react";
 import { useAllPlants, useFarm, usePlantLookup } from "@/lib/store";
@@ -184,6 +184,20 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   drawingRef.current = drawing;
   const [drawVertexCount, setDrawVertexCount] = React.useState(0);
   const [editingShapes, setEditingShapes] = React.useState(false);
+  const [designerOpen, setDesignerOpen] = React.useState(false);
+
+  // Open Farm Designer automatically on desktop, keep collapsed on mobile so the full map is visible
+  React.useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+      setDesignerOpen(true);
+    }
+  }, []);
+
+  const closeDesignerOnMobile = React.useCallback(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setDesignerOpen(false);
+    }
+  }, []);
 
   // NSW Lot/DP + Cross-app Shared Property lookup
   const initialLotDp = React.useMemo(() => {
@@ -257,10 +271,11 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     };
   }, [settings.boundaryRings, settings.areaHa]);
 
-  // Reset elevation profile when selection changes
+  // Reset elevation profile when selection changes & collapse mobile designer so inspector has full room
   React.useEffect(() => {
     setElevProfile(null);
-  }, [selectedId]);
+    if (selectedId) closeDesignerOnMobile();
+  }, [selectedId, closeDesignerOnMobile]);
 
   // Load any shared Grazing / Rainforest properties saved under this account
   React.useEffect(() => {
@@ -367,6 +382,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
         climate: guessClimate(centerLat),
       });
       fitRingsOnMap(normalizedRings, [centerLat, centerLng]);
+      closeDesignerOnMobile();
       toast.success(
         `Mapped ${data.lotDp} boundary lines (${data.sectionCount} section${data.sectionCount === 1 ? "" : "s"}, ${areaHa} ha${creekCount ? ` + ${creekCount} creek${creekCount === 1 ? "" : "s"}` : ""})`,
       );
@@ -568,7 +584,10 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     });
 
     mapRef.current = map;
+    const onResize = () => map.invalidateSize();
+    window.addEventListener("resize", onResize);
     return () => {
+      window.removeEventListener("resize", onResize);
       map.remove();
       mapRef.current = null;
     };
@@ -955,6 +974,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     }
     map.pm.disableDraw();
     setSelectedId(null);
+    closeDesignerOnMobile();
     setDrawing(true);
     setDrawVertexCount(0);
     map.pm.enableDraw(meta.draw, {
@@ -1003,7 +1023,10 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     map.pm.toggleGlobalEditMode();
     const enabled = map.pm.globalEditModeEnabled();
     setEditingShapes(enabled);
-    if (enabled) toast.info("Drag any boundary, zone, or line vertex to adjust — click Edit again to finish.");
+    if (enabled) {
+      closeDesignerOnMobile();
+      toast.info("Drag any boundary, zone, or line vertex to adjust — tap Edit again to finish.");
+    }
   };
 
   // Keyboard shortcuts while drawing (Esc = Cancel, Backspace/Ctrl+Z = Remove last vertex, Enter = Finish)
@@ -1090,16 +1113,66 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   const isWedgeSector = selected ? WEDGE_SECTOR_CATS.has(selected.category) : false;
 
   return (
-    <div className="relative h-[calc(100vh-4rem)] w-full overflow-hidden">
+    <div className="relative isolate z-0 h-[calc(100dvh-4rem-4.25rem)] lg:h-[calc(100dvh-4rem)] w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Left tool palette */}
-      <div className="absolute left-3 top-3 bottom-3 z-[500] flex w-76 max-w-[calc(100vw-24px)] flex-col gap-2 pointer-events-none">
-        <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin bg-surface/94 backdrop-blur-xl">
+      {/* Compact floating quick-bar when Farm Designer is collapsed (default on mobile phones) */}
+      {!designerOpen && !drawing && (
+        <div className="absolute left-2.5 top-2.5 right-2.5 sm:right-auto z-[500] flex flex-wrap items-center gap-1.5 pointer-events-none">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedId(null);
+              setDesignerOpen(true);
+            }}
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface/95 px-3 py-2 text-xs font-semibold text-ink shadow-float backdrop-blur-xl hover:border-forest/50"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-forest" />
+            <span>Farm Designer</span>
+            {parcelStats.hasBoundary && (
+              <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
+                {parcelStats.areaHa.toFixed(1)} ha
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={toggleEditMode}
+            className={cn(
+              "pointer-events-auto inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-semibold shadow-float backdrop-blur-xl transition",
+              editingShapes
+                ? "border-forest bg-forest text-white dark:text-[#0d130f]"
+                : "border-border bg-surface/95 text-ink hover:border-forest/50",
+            )}
+            title="Toggle vertex editing on boundary & zones"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            <span>{editingShapes ? "Done Editing" : "Edit"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={dropPinAtGps}
+            disabled={gpsBusy}
+            className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-border bg-surface/95 px-2.5 py-2 text-xs font-semibold text-forest shadow-float backdrop-blur-xl hover:border-forest/50"
+            title="Drop GPS pin at your current location"
+          >
+            {gpsBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Navigation className="h-3.5 w-3.5" />}
+            <span>GPS</span>
+          </button>
+        </div>
+      )}
+
+      {/* Farm Designer panel — collapsible bottom sheet on mobile, left sidebar on desktop */}
+      {designerOpen && (
+      <div className="absolute inset-x-2 bottom-2 top-auto max-h-[72%] lg:inset-x-auto lg:left-3 lg:top-3 lg:bottom-3 lg:max-h-none z-[500] flex lg:w-76 flex-col gap-2 pointer-events-none">
+        <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin bg-surface/96 backdrop-blur-xl shadow-float">
+          <div className="lg:hidden flex justify-center pt-2 pb-0.5">
+            <span className="h-1 w-10 rounded-full bg-border" />
+          </div>
           <div className="border-b border-border p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="font-display text-base font-semibold">Farm Designer</div>
-              <div className="flex gap-1">
+              <div className="flex items-center gap-1">
                 {(Object.keys(TILES) as (keyof typeof TILES)[]).map((k) => (
                   <button
                     key={k}
@@ -1109,6 +1182,15 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
                     {TILES[k].label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setDesignerOpen(false)}
+                  className="ml-0.5 rounded-lg p-1 text-muted hover:bg-bg-2 hover:text-ink"
+                  aria-label="Hide Farm Designer"
+                  title="Hide Farm Designer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
             </div>
 
@@ -1174,7 +1256,10 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
                   </div>
                   <button
                     type="button"
-                    onClick={() => fitRingsOnMap(settings.boundaryRings ?? [], [settings.lat, settings.lng])}
+                    onClick={() => {
+                      fitRingsOnMap(settings.boundaryRings ?? [], [settings.lat, settings.lng]);
+                      closeDesignerOnMobile();
+                    }}
                     className="shrink-0 rounded-lg border border-amber-500/40 bg-surface/80 px-2 py-1 text-[10px] font-semibold text-amber-400 hover:bg-amber-500/20"
                     title="Zoom map to full property boundary"
                   >
@@ -1389,49 +1474,58 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
           </div>
         </Card>
       </div>
+      )}
 
       {/* Floating Grazing-style Drawing Action Bar */}
       {drawing && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[550] flex items-center gap-2 rounded-2xl border border-forest/40 bg-surface/95 px-3.5 py-2 text-xs shadow-float backdrop-blur-xl">
-          <span className="font-semibold text-ink inline-flex items-center gap-1.5">
-            <span>{CAT_MAP[activeCat].emoji}</span>
-            <span>{CAT_MAP[activeCat].label}</span>
-          </span>
-          {CAT_MAP[activeCat].draw !== "Marker" ? (
-            <>
-              <span className="rounded-full bg-bg-2 px-2 py-0.5 text-[11px] text-muted font-medium">
-                {drawVertexCount} vertex{drawVertexCount === 1 ? "" : "es"}
+        <div className="absolute top-2.5 inset-x-2 lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 z-[550] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-forest/40 bg-surface/96 px-3 py-2 text-xs shadow-float backdrop-blur-xl">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-semibold text-ink inline-flex items-center gap-1 truncate">
+              <span>{CAT_MAP[activeCat].emoji}</span>
+              <span className="truncate">{CAT_MAP[activeCat].label}</span>
+            </span>
+            {CAT_MAP[activeCat].draw !== "Marker" && (
+              <span className="shrink-0 rounded-full bg-bg-2 px-2 py-0.5 text-[11px] text-muted font-medium">
+                {drawVertexCount} pt{drawVertexCount === 1 ? "" : "s"}
               </span>
-              <button
-                type="button"
-                onClick={undoLastVertex}
-                disabled={drawVertexCount < 1}
-                className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg-2 px-2.5 py-1 font-medium text-ink hover:bg-surface-2 disabled:opacity-40"
-                title="Remove last placed vertex (Backspace)"
-              >
-                <Undo2 className="h-3.5 w-3.5" /> Remove Last Vertex
-              </button>
-              <button
-                type="button"
-                onClick={finishDrawing}
-                disabled={drawVertexCount < (CAT_MAP[activeCat].draw === "Polygon" ? 3 : 2)}
-                className="inline-flex items-center gap-1 rounded-lg bg-forest px-2.5 py-1 font-semibold text-white dark:text-[#0d130f] hover:bg-forest-2 disabled:opacity-40"
-                title="Finish drawing shape (Enter)"
-              >
-                <Check className="h-3.5 w-3.5" /> Finish
-              </button>
-            </>
-          ) : (
-            <span className="text-muted">Click map to drop pin</span>
-          )}
-          <button
-            type="button"
-            onClick={stopDraw}
-            className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 font-medium text-muted hover:text-ink"
-            title="Cancel drawing (Esc)"
-          >
-            <X className="h-3.5 w-3.5" /> Cancel
-          </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {CAT_MAP[activeCat].draw !== "Marker" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={undoLastVertex}
+                  disabled={drawVertexCount < 1}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg-2 px-2.5 py-1.5 sm:py-1 font-medium text-ink hover:bg-surface-2 disabled:opacity-40"
+                  title="Remove last placed vertex (Backspace)"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  <span className="sm:hidden">Undo</span>
+                  <span className="hidden sm:inline">Remove Last Vertex</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={finishDrawing}
+                  disabled={drawVertexCount < (CAT_MAP[activeCat].draw === "Polygon" ? 3 : 2)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-forest px-2.5 py-1.5 sm:py-1 font-semibold text-white dark:text-[#0d130f] hover:bg-forest-2 disabled:opacity-40"
+                  title="Finish drawing shape (Enter)"
+                >
+                  <Check className="h-3.5 w-3.5" /> Finish
+                </button>
+              </>
+            ) : (
+              <span className="text-muted">Tap map to drop pin</span>
+            )}
+            <button
+              type="button"
+              onClick={stopDraw}
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 sm:py-1 font-medium text-muted hover:text-ink"
+              title="Cancel drawing (Esc)"
+            >
+              <X className="h-3.5 w-3.5" /> Cancel
+            </button>
+          </div>
         </div>
       )}
 
@@ -1450,10 +1544,10 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
         </div>
       )}
 
-      {/* Right inspector */}
+      {/* Feature inspector — bottom sheet on mobile, right sidebar on desktop */}
       {selected && (
-        <div className="absolute right-3 top-3 bottom-3 z-[500] w-80 max-w-[calc(100vw-24px)] pointer-events-none flex flex-col">
-          <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin p-4 bg-surface/95 backdrop-blur-xl space-y-3">
+        <div className="absolute inset-x-2 bottom-2 top-auto max-h-[58%] lg:inset-x-auto lg:right-3 lg:top-3 lg:bottom-3 lg:max-h-none lg:w-80 z-[500] pointer-events-none flex flex-col">
+          <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin p-4 bg-surface/96 backdrop-blur-xl shadow-float space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-2xl">{CAT_MAP[selected.category]?.emoji}</span>

@@ -91,8 +91,8 @@ export default function AssistantPage() {
         }
       />
 
-      <Card className="flex flex-col h-[calc(100vh-16rem)] min-h-[480px]">
-        <div className="flex-1 overflow-y-auto scrollbar-thin p-5 space-y-4">
+      <Card className="flex flex-col h-[calc(100dvh-16.5rem)] sm:h-[calc(100dvh-14.5rem)] min-h-[380px]">
+        <div className="flex-1 overflow-y-auto scrollbar-thin p-3.5 sm:p-5 space-y-4">
           {ordered.length === 0 && (
             <div className="space-y-4 py-6 text-center">
               <div className="text-5xl">🌿</div>

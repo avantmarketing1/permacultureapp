@@ -96,6 +96,7 @@
 
 html {
   color-scheme: light;
+  overflow-x: clip;
 }
 html.dark {
   color-scheme: dark;
@@ -106,6 +107,7 @@ body {
   color: var(--ink);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 /* soft ambient light */

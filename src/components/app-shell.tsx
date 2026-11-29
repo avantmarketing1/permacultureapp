@@ -194,17 +194,20 @@ function TopBar({
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-border/70 bg-bg/80 px-4 backdrop-blur-xl lg:px-8">
-      <button onClick={onMenu} className="lg:hidden rounded-lg p-2 hover:bg-bg-2" aria-label="Open menu">
+    <header className="sticky top-0 z-[1100] flex h-16 items-center gap-2 sm:gap-3 border-b border-border/70 bg-bg/85 px-3 sm:px-4 backdrop-blur-xl lg:px-8">
+      <button onClick={onMenu} className="lg:hidden shrink-0 rounded-lg p-2 hover:bg-bg-2" aria-label="Open menu">
         <Menu className="h-5 w-5" />
       </button>
       <button
         onClick={onSearch}
-        className="flex h-10 flex-1 max-w-md items-center gap-2 rounded-xl border border-border bg-surface px-3 text-sm text-muted shadow-card transition hover:border-forest/30"
+        className="flex h-10 min-w-0 flex-1 max-w-md items-center gap-2 rounded-xl border border-border bg-surface px-3 text-sm text-muted shadow-card transition hover:border-forest/30"
       >
-        <Search className="h-4 w-4" />
-        <span className="flex-1 text-left">Search plants, tasks, places…</span>
-        <span className="hidden sm:flex items-center gap-1">
+        <Search className="h-4 w-4 shrink-0" />
+        <span className="flex-1 truncate text-left">
+          <span className="sm:hidden">Search farm…</span>
+          <span className="hidden sm:inline">Search plants, tasks, places…</span>
+        </span>
+        <span className="hidden sm:flex items-center gap-1 shrink-0">
           <Kbd><Command className="inline h-2.5 w-2.5" /></Kbd>
           <Kbd>K</Kbd>
         </span>
@@ -261,7 +264,7 @@ function TopBar({
 function MobileNav() {
   const pathname = usePathname();
   return (
-    <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-surface/90 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
+    <nav className="lg:hidden fixed bottom-0 inset-x-0 z-[1100] border-t border-border bg-surface/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
       <div className="grid grid-cols-5">
         {MOBILE_NAV.map((href) => {
           const item = NAV.find((n) => n.href === href)!;
@@ -324,6 +327,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   React.useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileOpen]);
+
+  React.useEffect(() => {
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/permaculture/app/sw.js", { scope: "/permaculture/app/" }).catch(() => {});
     }
@@ -357,17 +369,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <AnimatePresence>
         {mobileOpen && (
-          <div className="lg:hidden fixed inset-0 z-50">
-            <motion.div className="absolute inset-0 bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMobileOpen(false)} />
+          <div className="lg:hidden fixed inset-0 z-[1300]">
+            <motion.div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMobileOpen(false)} />
             <motion.aside
-              className="absolute inset-y-0 left-0 w-72 bg-surface shadow-float"
+              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface shadow-float pb-[env(safe-area-inset-bottom)]"
               initial={{ x: -300 }}
               animate={{ x: 0 }}
               exit={{ x: -300 }}
               transition={{ type: "spring", damping: 30, stiffness: 300 }}
             >
-              <button onClick={() => setMobileOpen(false)} className="absolute right-3 top-6 rounded-lg p-2 hover:bg-bg-2" aria-label="Close menu">
-                <X className="h-4 w-4" />
+              <button onClick={() => setMobileOpen(false)} className="absolute right-3 top-5 z-10 rounded-lg p-2 hover:bg-bg-2" aria-label="Close menu">
+                <X className="h-5 w-5" />
               </button>
               <Sidebar onNavigate={() => setMobileOpen(false)} />
             </motion.aside>
@@ -382,7 +394,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onCloud={() => setCloudOpen(true)}
           isDark={isDark}
         />
-        <main className={cn("flex-1 pb-24 lg:pb-10", fullBleed ? "" : "px-4 py-6 sm:px-6 lg:px-10 lg:py-8 max-w-[1500px] w-full mx-auto")}>
+        <main className={cn("flex-1", fullBleed ? "pb-0" : "pb-24 lg:pb-10 px-4 py-5 sm:px-6 lg:px-10 lg:py-8 max-w-[1500px] w-full mx-auto")}>
           {children}
         </main>
       </div>
@@ -390,7 +402,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <MobileNav />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <CloudAuthModal open={cloudOpen} onClose={() => setCloudOpen(false)} />
-      <Toaster position="bottom-right" richColors closeButton toastOptions={{ style: { borderRadius: 14 } }} />
+      <Toaster position="top-center" richColors closeButton toastOptions={{ style: { borderRadius: 14, zIndex: 1500 } }} />
     </div>
   );
 }

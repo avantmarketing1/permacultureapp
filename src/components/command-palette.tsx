@@ -85,7 +85,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[1100] flex items-start justify-center p-4 pt-[12vh]">
+        <div className="fixed inset-0 z-[1400] flex items-start justify-center p-3 sm:p-4 pt-[10vh] sm:pt-[12vh]">
           <motion.div className="absolute inset-0 bg-black/40 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
           <motion.div
             className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-surface shadow-float"

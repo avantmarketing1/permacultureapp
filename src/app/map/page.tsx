@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui";
 
 const FarmMap = dynamic(() => import("@/components/farm-map"), {
   ssr: false,
-  loading: () => <Skeleton className="h-[calc(100vh-4rem)] w-full rounded-none" />,
+  loading: () => <Skeleton className="h-[calc(100dvh-4rem-4.25rem)] lg:h-[calc(100dvh-4rem)] w-full rounded-none" />,
 });
 
 export default function MapPage() {

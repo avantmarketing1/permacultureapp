@@ -166,9 +166,9 @@ export function Modal({
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-[1400] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <motion.div
-            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -178,7 +178,7 @@ export function Modal({
             role="dialog"
             aria-modal="true"
             className={cn(
-              "relative w-full rounded-t-3xl sm:rounded-3xl border border-border bg-surface shadow-float max-h-[92vh] flex flex-col",
+              "relative w-full rounded-t-3xl sm:rounded-3xl border border-border bg-surface shadow-float max-h-[90dvh] flex flex-col pb-[env(safe-area-inset-bottom)]",
               { sm: "sm:max-w-md", md: "sm:max-w-lg", lg: "sm:max-w-2xl", xl: "sm:max-w-4xl" }[size],
             )}
             initial={{ opacity: 0, y: 40, scale: 0.98 }}
@@ -186,17 +186,17 @@ export function Modal({
             exit={{ opacity: 0, y: 30, scale: 0.98 }}
             transition={{ type: "spring", damping: 28, stiffness: 340 }}
           >
-            <div className="flex items-start justify-between gap-4 p-6 pb-2">
-              <div>
-                <h2 className="font-display text-xl font-semibold text-ink">{title}</h2>
-                {description && <p className="mt-1 text-sm text-muted">{description}</p>}
+            <div className="flex items-start justify-between gap-4 p-4 sm:p-6 pb-2">
+              <div className="min-w-0">
+                <h2 className="font-display text-lg sm:text-xl font-semibold text-ink">{title}</h2>
+                {description && <p className="mt-1 text-xs sm:text-sm text-muted">{description}</p>}
               </div>
-              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="shrink-0">
                 <X className="h-4 w-4" />
               </Button>
             </div>
-            <div className="overflow-y-auto scrollbar-thin px-6 py-4">{children}</div>
-            {footer && <div className="flex justify-end gap-2 border-t border-border px-6 py-4">{footer}</div>}
+            <div className="overflow-y-auto scrollbar-thin px-4 sm:px-6 py-3 sm:py-4">{children}</div>
+            {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-border px-4 sm:px-6 py-3 sm:py-4">{footer}</div>}
           </motion.div>
         </div>
       )}
@@ -254,13 +254,13 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-6">
-      <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-ink flex items-center gap-3">
-          {emoji && <span className="text-3xl">{emoji}</span>}
-          {title}
+    <div className="flex flex-col gap-3 sm:gap-4 sm:flex-row sm:items-end sm:justify-between mb-5 sm:mb-6">
+      <div className="min-w-0">
+        <h1 className="font-display text-2xl sm:text-4xl font-semibold text-ink flex items-center gap-2.5 sm:gap-3">
+          {emoji && <span className="text-2xl sm:text-3xl shrink-0">{emoji}</span>}
+          <span className="truncate">{title}</span>
         </h1>
-        {subtitle && <p className="mt-1.5 text-muted max-w-2xl">{subtitle}</p>}
+        {subtitle && <p className="mt-1 sm:mt-1.5 text-sm text-muted max-w-2xl">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
