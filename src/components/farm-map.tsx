@@ -598,35 +598,76 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     tileRef.current = L.tileLayer(t.url, { attribution: t.attr, maxZoom: 20 }).addTo(map);
   }, [basemap]);
 
-  // ── Render pure non-interactive Property Boundary lines (separate from Zones) ──
+  // ── Render Property Boundary lines (pure non-interactive outline normally; vertex-editable in Edit mode) ──
   React.useEffect(() => {
     const group = parcelLayerRef.current;
     if (!group) return;
     group.clearLayers();
     const rings = settings.boundaryRings ?? [];
     if (showBoundary) {
-      for (const ring of rings) {
-        if (ring.length < 3) continue;
+      rings.forEach((ring, idx) => {
+        if (ring.length < 3) return;
         const latlngs: [number, number][] = ring.map(([lng, lat]) => [lat, lng]);
         const first = latlngs[0];
         const last = latlngs[latlngs.length - 1];
-        const closed = first[0] === last[0] && first[1] === last[1] ? latlngs : [...latlngs, first];
-        // Pure boundary line (no polygon fill, non-interactive, ignored by Geoman edit) so zones draw freely inside
-        L.polyline(closed, {
-          color: "#f59e0b",
-          weight: 3,
-          dashArray: "8 6",
-          opacity: 0.95,
-          interactive: false,
-          pmIgnore: true,
-        } as L.PolylineOptions).addTo(group);
-      }
+        const isClosed = first[0] === last[0] && first[1] === last[1];
+
+        if (editingShapes) {
+          // Editable polygon with NO fill so interior zones remain unobstructed; dragging corners updates ground-truth area live
+          const openLatLngs = isClosed ? latlngs.slice(0, -1) : latlngs;
+          if (openLatLngs.length < 3) return;
+          const poly = L.polygon(openLatLngs, {
+            color: "#f59e0b",
+            weight: 3.5,
+            dashArray: "8 6",
+            opacity: 1,
+            fill: false,
+            pmIgnore: false,
+          } as L.PolylineOptions);
+
+          poly.on("pm:edit", (ev) => {
+            const edited = ev.target as L.Polygon;
+            const raw = (edited.getLatLngs()[0] as L.LatLng[]) || [];
+            if (raw.length < 3) return;
+            const updatedRing: number[][] = raw.map((ll) => [
+              Number(ll.lng.toFixed(6)),
+              Number(ll.lat.toFixed(6)),
+            ]);
+            updatedRing.push(updatedRing[0]);
+            const nextRings = rings.map((r, i) => (i === idx ? updatedRing : r));
+            let totalM2 = 0;
+            for (const r of nextRings) {
+              if (r.length < 3) continue;
+              const c =
+                r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r : [...r, r[0]];
+              totalM2 += geometryMeasure({ type: "Polygon", coordinates: [c] }).areaM2 ?? 0;
+            }
+            const nextHa = totalM2 > 0 ? Math.round((totalM2 / 10_000) * 100) / 100 : settings.areaHa;
+            updateSettings({ boundaryRings: nextRings, areaHa: nextHa });
+          });
+
+          poly.addTo(group);
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (poly as any).pm?.enable({ allowSelfIntersection: false });
+        } else {
+          const closed = isClosed ? latlngs : [...latlngs, first];
+          // Pure boundary line (no polygon fill, non-interactive) so zones draw freely inside
+          L.polyline(closed, {
+            color: "#f59e0b",
+            weight: 3,
+            dashArray: "8 6",
+            opacity: 0.95,
+            interactive: false,
+            pmIgnore: true,
+          } as L.PolylineOptions).addTo(group);
+        }
+      });
     }
     if (!didInitialBoundaryFitRef.current && rings.length > 0 && mapRef.current) {
       didInitialBoundaryFitRef.current = true;
       fitRingsOnMap(rings, [settings.lat, settings.lng]);
     }
-  }, [settings.boundaryRings, showBoundary, settings.lat, settings.lng]);
+  }, [settings.boundaryRings, showBoundary, editingShapes, settings.lat, settings.lng, settings.areaHa, updateSettings]);
 
   // ── Render toggleable Grazing OS & Rainforest Regen overlay layers ──
   React.useEffect(() => {
@@ -822,8 +863,14 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
         });
       }
       layer.addTo(group);
+      if (editingShapes) {
+        layer.eachLayer((sub) => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (sub as any).pm?.enable({ allowSelfIntersection: false });
+        });
+      }
     }
-  }, [features, selectedId, hiddenGroups, update, showCanopies, canopyYear, guilds, byId, drawing]);
+  }, [features, selectedId, hiddenGroups, update, showCanopies, canopyYear, guilds, byId, drawing, editingShapes]);
 
   // ── Sun sector compass overlay (True-North solstice azimuths) ──
   React.useEffect(() => {
@@ -956,7 +1003,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     map.pm.toggleGlobalEditMode();
     const enabled = map.pm.globalEditModeEnabled();
     setEditingShapes(enabled);
-    if (enabled) toast.info("Drag any zone or line vertex to reshape, then click Edit again to finish.");
+    if (enabled) toast.info("Drag any boundary, zone, or line vertex to adjust — click Edit again to finish.");
   };
 
   // Keyboard shortcuts while drawing (Esc = Cancel, Backspace/Ctrl+Z = Remove last vertex, Enter = Finish)
