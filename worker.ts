@@ -7,6 +7,7 @@ import { onRequestPost as forgotPost } from "./functions/api/auth/forgot";
 import { onRequestPost as resetPost } from "./functions/api/auth/reset";
 import { onRequestPost as changePasswordPost } from "./functions/api/auth/change-password";
 import { onRequestGet as farmGet, onRequestPut as farmPut } from "./functions/api/farm";
+import { onRequestSharedProperty, onRequestSpatialLot } from "./functions/api/spatial";
 
 export interface WorkerEnv extends Env {
   ASSETS: { fetch(request: Request | string): Promise<Response> };
@@ -32,6 +33,8 @@ export default {
       if (apiPath === "/api/auth/change-password" && method === "POST") return changePasswordPost(ctx);
       if (apiPath === "/api/farm" && method === "GET") return farmGet(ctx);
       if (apiPath === "/api/farm" && method === "PUT") return farmPut(ctx);
+      if (apiPath === "/api/spatial/lot" && method === "GET") return onRequestSpatialLot(ctx);
+      if (apiPath === "/api/shared-property" && method === "GET") return onRequestSharedProperty(ctx);
 
       return json({ error: `Not found: ${method} ${apiPath}` }, 404);
     }

@@ -79,33 +79,55 @@ export default function PlantsPage() {
     return true;
   });
 
+  const [quickPlant, setQuickPlant] = React.useState<Plant | null>(null);
+  const [quickPlantQty, setQuickPlantQty] = React.useState("6");
+  const [quickPlantFeatureId, setQuickPlantFeatureId] = React.useState("");
+  const [quickBreed, setQuickBreed] = React.useState<AnimalBreed | null>(null);
+  const [quickBreedQty, setQuickBreedQty] = React.useState("6");
+
   const logPlanting = (plant: Plant) => {
-    const qty = Number(prompt(`How many ${plant.name} are you planting / inoculating?`, "6"));
-    if (!qty) return;
+    setQuickPlant(plant);
+    setQuickPlantQty("6");
+    setQuickPlantFeatureId(features[0]?.id ?? "");
+  };
+
+  const confirmLogPlanting = () => {
+    if (!quickPlant) return;
+    const qty = Number(quickPlantQty);
+    if (!Number.isFinite(qty) || qty <= 0) return;
+    const feat = features.find((f) => f.id === quickPlantFeatureId);
     add("plantings", {
-      plantId: plant.id,
+      plantId: quickPlant.id,
       variety: "",
-      featureId: features[0]?.id,
-      location: features[0]?.name ?? "Garden",
+      featureId: feat?.id,
+      location: feat?.name ?? "Garden",
       date: todayISO(),
       qty,
       status: "sown",
       notes: "",
     });
-    toast.success(`Logged ${qty} × ${plant.name}`);
+    toast.success(`Logged ${qty} × ${quickPlant.name}`);
+    setQuickPlant(null);
   };
 
   const addBreedToFarm = (b: AnimalBreed) => {
-    const count = Number(prompt(`How many ${b.name} (head / hives / bins) to add to your farm?`, "6"));
-    if (!count) return;
+    setQuickBreed(b);
+    setQuickBreedQty("6");
+  };
+
+  const confirmAddBreed = () => {
+    if (!quickBreed) return;
+    const count = Number(quickBreedQty);
+    if (!Number.isFinite(count) || count <= 0) return;
     add("animals", {
-      name: b.name,
-      species: b.species,
-      breed: b.name,
+      name: quickBreed.name,
+      species: quickBreed.species,
+      breed: quickBreed.name,
       count,
-      notes: b.notes,
+      notes: quickBreed.notes,
     });
-    toast.success(`Added ${count} × ${b.name} to your farm`);
+    toast.success(`Added ${count} × ${quickBreed.name} to your farm`);
+    setQuickBreed(null);
     setDetailBreed(null);
   };
 
@@ -475,6 +497,48 @@ export default function PlantsPage() {
       </Modal>
 
       <NewSpeciesModal open={customOpen} onClose={() => setCustomOpen(false)} />
+
+      <Modal
+        open={Boolean(quickPlant)}
+        onClose={() => setQuickPlant(null)}
+        title={quickPlant ? `Log Planting — ${quickPlant.emoji} ${quickPlant.name}` : ""}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setQuickPlant(null)}>Cancel</Button>
+            <Button onClick={confirmLogPlanting}>Save Planting</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Quantity planting / inoculating">
+            <Input type="number" min={1} value={quickPlantQty} onChange={(e) => setQuickPlantQty(e.target.value)} autoFocus />
+          </Field>
+          {features.length > 0 && (
+            <Field label="Map Zone / Bed">
+              <Select value={quickPlantFeatureId} onChange={(e) => setQuickPlantFeatureId(e.target.value)}>
+                <option value="">Garden (unassigned)</option>
+                {features.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </Select>
+            </Field>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(quickBreed)}
+        onClose={() => setQuickBreed(null)}
+        title={quickBreed ? `Add ${quickBreed.emoji} ${quickBreed.name}` : ""}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setQuickBreed(null)}>Cancel</Button>
+            <Button onClick={confirmAddBreed}>Add to Farm</Button>
+          </>
+        }
+      >
+        <Field label="How many (head / hives / bins)?">
+          <Input type="number" min={1} value={quickBreedQty} onChange={(e) => setQuickBreedQty(e.target.value)} autoFocus />
+        </Field>
+      </Modal>
     </div>
   );
 }

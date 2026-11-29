@@ -111,6 +111,7 @@ export interface FarmSettings {
   lat: number;
   lng: number;
   address: string;
+  lotDp?: string;
   climate: Climate;
   areaHa: number;
   onboarded: boolean;
@@ -156,6 +157,13 @@ export interface MapFeature {
   notes: string;
   createdAt: string;
   guildId?: ID;
+  plantId?: ID;
+  /** Bearing in degrees (0=N, 90=E, 180=S, 270=W) for directional sector wedges */
+  azimuth?: number;
+  /** Angular spread in degrees (default 55) for directional sector wedges */
+  spread?: number;
+  /** Optional override mature canopy radius in metres */
+  canopyRadiusM?: number;
 }
 
 // ─── Plantings & guilds ───────────────────────────────────
@@ -293,9 +301,10 @@ export interface SoilTest {
 export interface CompostPile {
   id: ID;
   name: string;
-  method: "hot" | "cold" | "worm" | "bokashi" | "jadam" | "hugel";
+  method: "hot" | "cold" | "worm" | "bokashi" | "jadam" | "hugel" | "mushroom-blocks";
   started: string;
   status: "building" | "cooking" | "curing" | "ready" | "used";
+  featureId?: ID;
   readings: { date: string; tempC: number; turned: boolean }[];
   notes: string;
 }
@@ -354,6 +363,14 @@ export interface Collections {
   customPlants: Plant[];
   customAnimalBreeds: AnimalBreed[];
   chat: ChatMessage[];
+}
+
+export interface FarmScenario {
+  id: ID;
+  name: string;
+  updatedAt: string;
+  settings: FarmSettings;
+  data: Collections;
 }
 
 export type CollectionKey = keyof Collections;

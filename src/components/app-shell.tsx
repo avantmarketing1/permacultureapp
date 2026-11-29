@@ -68,20 +68,38 @@ function useIsDark() {
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const settings = useFarm((s) => s.settings);
+  const scenarios = useFarm((s) => s.scenarios);
+  const activeScenarioId = useFarm((s) => s.activeScenarioId);
+  const switchScenario = useFarm((s) => s.switchScenario);
   const openTasks = useFarm((s) => s.tasks.filter((t) => t.status !== "done").length);
   const groups = ["Plan", "Grow", "Manage", "Insight"] as const;
   const season = seasonFor(new Date(), settings.lat);
 
   return (
     <div className="flex h-full flex-col">
-      <div className="px-5 pt-6 pb-4">
+      <div className="px-5 pt-5 pb-3 space-y-2.5">
         <Link href="/" onClick={onNavigate} className="flex items-center gap-2.5">
           <Logo className="h-9 w-9" />
-          <div>
+          <div className="min-w-0">
             <div className="font-display text-xl font-semibold leading-none text-ink">Canopy</div>
-            <div className="text-[11px] text-muted mt-1 truncate max-w-[150px]">{settings.name}</div>
+            <div className="text-[11px] text-muted mt-1 truncate max-w-[155px]">{settings.name}</div>
           </div>
         </Link>
+
+        {scenarios.length > 1 && (
+          <select
+            value={activeScenarioId}
+            onChange={(e) => switchScenario(e.target.value)}
+            aria-label="Switch design scenario or property"
+            className="w-full h-8 rounded-lg border border-border bg-surface-2 px-2 text-[11px] font-medium text-ink focus:border-forest focus:outline-none"
+          >
+            {scenarios.map((sc) => (
+              <option key={sc.id} value={sc.id}>
+                📋 {sc.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       <nav className="flex-1 overflow-y-auto scrollbar-thin px-3 pb-4">
@@ -123,18 +141,29 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
 
-      <div className="m-3 rounded-2xl border border-border bg-gradient-to-br p-4 text-xs from-surface to-surface-2">
-        <div className="flex items-center gap-2 font-semibold text-ink">
-          <span className="text-lg">{SEASON_META[season].emoji}</span> {season}
+      <div className="m-3 rounded-2xl border border-border bg-gradient-to-br p-3.5 text-xs from-surface to-surface-2 space-y-2.5">
+        <div>
+          <div className="flex items-center gap-2 font-semibold text-ink">
+            <span className="text-base">{SEASON_META[season].emoji}</span> {season}
+          </div>
+          <p className="mt-1 leading-relaxed text-muted line-clamp-2">{SEASON_META[season].tip}</p>
         </div>
-        <p className="mt-1 leading-relaxed text-muted line-clamp-3">{SEASON_META[season].tip}</p>
-        <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between text-[11px]">
-          <a href="/" className="font-semibold text-forest hover:underline">
-            ← Field to Forest Farm
-          </a>
-          <a href="/consulting" className="text-muted hover:text-ink">
-            Consulting
-          </a>
+        <div className="pt-2 border-t border-border space-y-1.5 text-[11px]">
+          <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted/80">Field to Forest Suite</div>
+          <div className="grid grid-cols-2 gap-1">
+            <a href="/grazing/app" className="rounded-lg bg-bg-2/80 px-2 py-1 font-medium text-ink-2 hover:text-forest hover:bg-forest/10 transition truncate">
+              🐄 Grazing OS
+            </a>
+            <a href="/rainforest/app" className="rounded-lg bg-bg-2/80 px-2 py-1 font-medium text-ink-2 hover:text-forest hover:bg-forest/10 transition truncate">
+              🌿 Regen Plan
+            </a>
+            <a href="/shop" className="rounded-lg bg-bg-2/80 px-2 py-1 font-medium text-ink-2 hover:text-forest hover:bg-forest/10 transition truncate">
+              🍄 Farm Shop
+            </a>
+            <a href="/" className="rounded-lg bg-bg-2/80 px-2 py-1 font-medium text-forest hover:bg-forest/10 transition truncate">
+              ← Main Site
+            </a>
+          </div>
         </div>
       </div>
     </div>

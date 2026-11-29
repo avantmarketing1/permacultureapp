@@ -58,12 +58,24 @@ export const useCloud = create<CloudState>((set) => ({
   setSynced: (at) => set({ status: "synced", lastSyncedAt: at, error: null }),
 }));
 
-function snapshotFromStore(): Partial<Collections> & { settings: FarmSettings } {
+function snapshotFromStore(): Partial<Collections> & {
+  settings: FarmSettings;
+  scenarios: unknown[];
+  activeScenarioId: string;
+} {
   const s = useFarm.getState();
   const keys = Object.keys(EMPTY_COLLECTIONS) as (keyof Collections)[];
-  const out: Record<string, unknown> = { settings: s.settings };
+  const out: Record<string, unknown> = {
+    settings: s.settings,
+    scenarios: s.scenarios,
+    activeScenarioId: s.activeScenarioId,
+  };
   keys.forEach((k) => (out[k] = s[k]));
-  return out as Partial<Collections> & { settings: FarmSettings };
+  return out as Partial<Collections> & {
+    settings: FarmSettings;
+    scenarios: unknown[];
+    activeScenarioId: string;
+  };
 }
 
 let suppressNextPush = false;

@@ -5,13 +5,23 @@ import L from "leaflet";
 import "@geoman-io/leaflet-geoman-free";
 import { toast } from "sonner";
 import {
-  Compass, Crosshair, Download, Eye, EyeOff, Flame, Layers, Locate, MapPin, Pencil,
-  Plus, Ruler, Search, Sparkles, Sun, Trash, TreeDeciduous, Upload, Wind,
+  AlertTriangle, CheckCircle2, Compass, Crosshair, Download, Eye, EyeOff, FileSpreadsheet,
+  FileText, LandPlot, Locate, Loader2, MapPin, Mountain, Navigation, Ruler, Search, Sun,
+  Trash, TreeDeciduous, Upload, Waves,
 } from "lucide-react";
-import { useFarm } from "@/lib/store";
+import { useAllPlants, useFarm, usePlantLookup } from "@/lib/store";
+import { useCloud } from "@/lib/cloud";
 import type { FeatureCategory, MapFeature } from "@/lib/types";
 import { solsticeAzimuths } from "@/lib/seasons";
 import { geocode, guessClimate, type GeoResult } from "@/lib/weather";
+import {
+  analyzeLineElevation,
+  fetchSharedPlatformProperties,
+  lookupNswLotDp,
+  type LineElevationProfile,
+  type SharedPropertyRecord,
+} from "@/lib/spatial";
+import { exportNurseryOrderCsv, exportPermacultureMasterPlanPdf } from "@/lib/export";
 import { cn, downloadFile, fmtNumber, uid } from "@/lib/utils";
 import { Badge, Button, Card, ConfirmButton, Field, Input, Select, Textarea } from "./ui";
 
@@ -61,10 +71,12 @@ export const CATEGORIES: CategoryMeta[] = [
   { id: "sector-sun", label: "Sun Sector", group: "Sectors", color: "#e8a82e", emoji: "☀️", draw: "Marker" },
   { id: "sector-wind", label: "Wind Sector", group: "Sectors", color: "#5aa2b8", emoji: "🌬️", draw: "Marker" },
   { id: "sector-fire", label: "Fire Risk Sector", group: "Sectors", color: "#d94a38", emoji: "🔥", draw: "Marker" },
-  { id: "sector-water", label: "Overland Flow", group: "Sectors", color: "#3b7ec2", emoji: "🌊", draw: "Line" },
+  { id: "sector-water", label: "Overland Flow / Creek", group: "Sectors", color: "#3b7ec2", emoji: "🌊", draw: "Line" },
 ];
 
 export const CAT_MAP: Record<FeatureCategory, CategoryMeta> = Object.fromEntries(CATEGORIES.map((c) => [c.id, c])) as Record<FeatureCategory, CategoryMeta>;
+
+const WEDGE_SECTOR_CATS = new Set<FeatureCategory>(["sector-sun", "sector-wind", "sector-fire"]);
 
 // ─── Geometry measurements ────────────────────────────────
 /** Approximate polygon area in m² on WGS84 sphere. */
@@ -93,6 +105,37 @@ export function geometryMeasure(g: GeoJSON.Geometry): { areaM2?: number; lengthM
   return {};
 }
 
+function destinationPoint(lat: number, lng: number, bearingDeg: number, distM: number): [number, number] {
+  const rad = (bearingDeg * Math.PI) / 180;
+  const dLat = (Math.cos(rad) * distM) / 111_320;
+  const dLng = (Math.sin(rad) * distM) / (111_320 * Math.cos((lat * Math.PI) / 180));
+  return [lat + dLat, lng + dLng];
+}
+
+function buildWedgeCoords(lat: number, lng: number, azimuthDeg: number, spreadDeg: number, radiusM = 160): [number, number][] {
+  const pts: [number, number][] = [[lat, lng]];
+  const half = spreadDeg / 2;
+  const steps = 20;
+  for (let i = 0; i <= steps; i++) {
+    const deg = azimuthDeg - half + (spreadDeg * i) / steps;
+    pts.push(destinationPoint(lat, lng, deg, radiusM));
+  }
+  pts.push([lat, lng]);
+  return pts;
+}
+
+function compassLabel(deg: number): string {
+  const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  return dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+}
+
+/** Growth multiplier for canopy radius at Year 1..15 */
+function canopyGrowthFactor(year: number): number {
+  if (year <= 1) return 0.22;
+  if (year >= 15) return 1;
+  return 0.22 + ((year - 1) / 14) * 0.78;
+}
+
 const TILES = {
   satellite: {
     label: "Satellite",
@@ -112,13 +155,11 @@ const TILES = {
 } as const;
 
 export default function FarmMap({ initialFeatureId }: { initialFeatureId?: string }) {
-  const settings = useFarm((s) => s.settings);
-  const features = useFarm((s) => s.features);
-  const guilds = useFarm((s) => s.guilds);
-  const add = useFarm((s) => s.add);
-  const update = useFarm((s) => s.update);
-  const remove = useFarm((s) => s.remove);
-  const updateSettings = useFarm((s) => s.updateSettings);
+  const store = useFarm();
+  const { settings, features, guilds, add, update, remove, updateSettings } = store;
+  const allPlants = useAllPlants();
+  const byId = usePlantLookup();
+  const cloudToken = useCloud((s) => s.token);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   const mapRef = React.useRef<L.Map | null>(null);
@@ -133,12 +174,39 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   const [selectedId, setSelectedId] = React.useState<string | null>(initialFeatureId ?? null);
   const [hiddenGroups, setHiddenGroups] = React.useState<Record<string, boolean>>({});
   const [showSunArc, setShowSunArc] = React.useState(true);
+  const [showCanopies, setShowCanopies] = React.useState(true);
+  const [canopyYear, setCanopyYear] = React.useState<number>(10);
   const [drawing, setDrawing] = React.useState(false);
+
+  // Address + NSW Lot/DP + Cross-app Shared Property lookup
+  const [searchMode, setSearchMode] = React.useState<"address" | "lotdp">("address");
   const [addrQuery, setAddrQuery] = React.useState("");
   const [addrResults, setAddrResults] = React.useState<GeoResult[]>([]);
   const [addrSearching, setAddrSearching] = React.useState(false);
+  const [lotQuery, setLotQuery] = React.useState(settings.lotDp ?? "");
+  const [lotLoading, setLotLoading] = React.useState(false);
+  const [sharedProps, setSharedProps] = React.useState<SharedPropertyRecord[]>([]);
+  const [gpsBusy, setGpsBusy] = React.useState(false);
+
+  // Elevation profile for selected LineString (swales / paths / creeks)
+  const [elevProfile, setElevProfile] = React.useState<LineElevationProfile | null>(null);
+  const [elevLoading, setElevLoading] = React.useState(false);
 
   const selected = features.find((f) => f.id === selectedId) ?? null;
+  const canopyTrees = React.useMemo(
+    () => allPlants.filter((p) => p.layer === "canopy" || p.layer === "sub-canopy" || p.layer === "shrub").sort((a, b) => a.name.localeCompare(b.name)),
+    [allPlants],
+  );
+
+  // Reset elevation profile when selection changes
+  React.useEffect(() => {
+    setElevProfile(null);
+  }, [selectedId]);
+
+  // Load any shared Grazing / Rainforest properties saved under this account
+  React.useEffect(() => {
+    fetchSharedPlatformProperties(cloudToken).then(setSharedProps).catch(() => {});
+  }, [cloudToken]);
 
   const selectMapAddress = (r: GeoResult) => {
     const label = r.displayName || [r.name, r.admin1, r.country].filter(Boolean).join(", ");
@@ -164,6 +232,136 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
       }
     } finally {
       setAddrSearching(false);
+    }
+  };
+
+  const runNswLotDpImport = async () => {
+    const q = lotQuery.trim();
+    if (!q) return toast.info("Enter a NSW Lot & DP, e.g. Lot 12 DP 755684");
+    setLotLoading(true);
+    try {
+      const data = await lookupNswLotDp(q);
+      const [centerLat, centerLng] = data.center;
+      let totalAreaM2 = 0;
+
+      // Add each exact cadastre section (handles properties split by Crown road easements)
+      data.boundaryRings.forEach((ring, idx) => {
+        const closed = ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
+          ? ring
+          : [...ring, ring[0]];
+        const geom: GeoJSON.Polygon = { type: "Polygon", coordinates: [closed] };
+        const m = geometryMeasure(geom);
+        totalAreaM2 += m.areaM2 ?? 0;
+        add("features", {
+          name: data.sectionCount > 1 ? `${data.lotDp} (Section ${idx + 1})` : `${data.lotDp} Boundary`,
+          category: "zone-5",
+          geometry: geom,
+          notes: `Imported from NSW Spatial Cadastre (${data.lotDp}).`,
+          createdAt: new Date().toISOString(),
+        });
+      });
+
+      // Import mapped NSW Hydrography creeks/watercourses as overland flow features
+      let creekCount = 0;
+      for (const c of data.creeks.slice(0, 15)) {
+        add("features", {
+          name: c.name,
+          category: "sector-water",
+          geometry: { type: "LineString", coordinates: c.coordinates },
+          notes: `NSW Hydrography (${c.perenniality}) — ${data.lotDp}`,
+          createdAt: new Date().toISOString(),
+        });
+        creekCount++;
+      }
+
+      const areaHa = totalAreaM2 > 0 ? Math.round((totalAreaM2 / 10_000) * 100) / 100 : settings.areaHa;
+      updateSettings({
+        lat: centerLat,
+        lng: centerLng,
+        lotDp: data.lotDp,
+        areaHa,
+        climate: guessClimate(centerLat),
+      });
+      mapRef.current?.flyTo([centerLat, centerLng], 16, { duration: 0.9 });
+      toast.success(
+        `Imported ${data.lotDp} (${data.sectionCount} section${data.sectionCount === 1 ? "" : "s"}, ${areaHa} ha${creekCount ? ` + ${creekCount} mapped creek${creekCount === 1 ? "" : "s"}` : ""})`,
+      );
+    } catch (err) {
+      toast.error((err as Error).message || "NSW Lot/DP lookup failed");
+    } finally {
+      setLotLoading(false);
+    }
+  };
+
+  const importSharedProperty = (prop: SharedPropertyRecord) => {
+    updateSettings({
+      lat: prop.lat,
+      lng: prop.lng,
+      name: settings.name === "My Farm" ? prop.name : settings.name,
+      address: prop.address || settings.address,
+      lotDp: prop.lotDp || settings.lotDp,
+      areaHa: prop.areaHa ?? settings.areaHa,
+      climate: guessClimate(prop.lat),
+    });
+    if (prop.boundaryRings?.length) {
+      prop.boundaryRings.forEach((ring, idx) => {
+        const closed = ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
+          ? ring
+          : [...ring, ring[0]];
+        add("features", {
+          name: prop.boundaryRings!.length > 1 ? `${prop.name} Boundary ${idx + 1}` : `${prop.name} Boundary`,
+          category: "zone-5",
+          geometry: { type: "Polygon", coordinates: [closed] },
+          notes: `Synced from ${prop.source === "grazing" ? "Grazing & LPA OS" : "Rainforest Regen"} (${prop.lotDp || prop.address}).`,
+          createdAt: new Date().toISOString(),
+        });
+      });
+    }
+    mapRef.current?.flyTo([prop.lat, prop.lng], 16, { duration: 0.8 });
+    toast.success(`Imported ${prop.name} from ${prop.source === "grazing" ? "Grazing OS" : "Rainforest Regen"}`);
+  };
+
+  const dropPinAtGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      return toast.error("GPS geolocation is not available on this device.");
+    }
+    setGpsBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsBusy(false);
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const cat: FeatureCategory =
+          CAT_MAP[activeCat]?.draw === "Marker" ? activeCat : "note";
+        const created = add("features", {
+          name: cat === "tree" ? "GPS Specimen Tree" : `Paddock GPS Pin`,
+          category: cat,
+          geometry: { type: "Point", coordinates: [lng, lat] },
+          notes: `Dropped via live GPS (±${Math.round(pos.coords.accuracy)} m) on ${new Date().toLocaleDateString()}`,
+          createdAt: new Date().toISOString(),
+        });
+        setSelectedId(created.id);
+        mapRef.current?.flyTo([lat, lng], 18, { duration: 0.8 });
+        toast.success(`Dropped ${created.name} at your GPS location!`);
+      },
+      (err) => {
+        setGpsBusy(false);
+        toast.error(err.message || "Could not get GPS fix — check browser location permissions.");
+      },
+      { enableHighAccuracy: true, timeout: 12000 },
+    );
+  };
+
+  const runElevationCheck = async () => {
+    if (!selected || selected.geometry.type !== "LineString") return;
+    setElevLoading(true);
+    try {
+      const profile = await analyzeLineElevation(selected.geometry.coordinates);
+      setElevProfile(profile);
+    } catch (err) {
+      toast.error((err as Error).message || "Elevation check failed.");
+    } finally {
+      setElevLoading(false);
     }
   };
 
@@ -199,11 +397,15 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
       const cat = CAT_MAP[activeCatRef.current];
       const gj = (e.layer as L.Polygon).toGeoJSON().geometry;
       e.layer.remove();
+      const defaultAzimuth =
+        cat.id === "sector-wind" ? 270 : cat.id === "sector-fire" ? 315 : cat.id === "sector-sun" ? 0 : undefined;
       const created = add("features", {
         name: cat.label.replace(/^Zone \d — /, ""),
         category: cat.id,
         geometry: gj,
         notes: "",
+        azimuth: defaultAzimuth,
+        spread: defaultAzimuth !== undefined ? 55 : undefined,
         createdAt: new Date().toISOString(),
       });
       setSelectedId(created.id);
@@ -239,11 +441,12 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     tileRef.current = L.tileLayer(t.url, { attribution: t.attr, maxZoom: 20 }).addTo(map);
   }, [basemap]);
 
-  // ── Render features ──────────────────────────────────────
+  // ── Render features (including True-Scale Canopies & Directional Sector Wedges) ──
   React.useEffect(() => {
     const group = layersRef.current;
     if (!group) return;
     group.clearLayers();
+    const growth = canopyGrowthFactor(canopyYear);
 
     for (const f of features) {
       const meta = CAT_MAP[f.category] ?? CAT_MAP.note;
@@ -252,6 +455,54 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       if (f.geometry.type === "Point") {
         const [lng, lat] = f.geometry.coordinates;
+
+        // 1. Directional Sector Wedge for Wind / Fire / Sun markers
+        if (WEDGE_SECTOR_CATS.has(f.category)) {
+          const az = f.azimuth ?? (f.category === "sector-wind" ? 270 : f.category === "sector-fire" ? 315 : 0);
+          const spread = f.spread ?? 55;
+          const wedge = L.polygon(buildWedgeCoords(lat, lng, az, spread, 155), {
+            color: meta.color,
+            weight: isSelected ? 2.5 : 1.5,
+            dashArray: "6 5",
+            fillColor: meta.color,
+            fillOpacity: isSelected ? 0.24 : 0.14,
+          })
+            .bindTooltip(`${meta.emoji} ${f.name} (${compassLabel(az)} · ${az}°)`, { sticky: true, className: "feature-label" })
+            .on("click", (ev) => {
+              L.DomEvent.stopPropagation(ev);
+              setSelectedId(f.id);
+            });
+          wedge.addTo(group);
+        }
+
+        // 2. True-Scale Mature Tree / Guild Canopy Circle scaled by growth timeline slider
+        if (showCanopies && (f.category === "tree" || f.plantId || f.guildId)) {
+          const linkedPlant = f.plantId
+            ? byId(f.plantId)
+            : f.guildId
+              ? byId(guilds.find((g) => g.id === f.guildId)?.centerPlantId)
+              : undefined;
+          const matureRadiusM = f.canopyRadiusM ?? (linkedPlant ? Math.max(1.2, linkedPlant.spacing / 2) : 3.5);
+          const currentRadiusM = Math.max(0.6, matureRadiusM * growth);
+          L.circle([lat, lng], {
+            radius: currentRadiusM,
+            color: isSelected ? "#dda552" : "#2f7a44",
+            weight: isSelected ? 2.5 : 1.4,
+            fillColor: "#4f8a3c",
+            fillOpacity: isSelected ? 0.36 : 0.24,
+            dashArray: canopyYear < 15 ? "4 3" : undefined,
+          })
+            .bindTooltip(
+              `${linkedPlant ? `${linkedPlant.emoji} ${linkedPlant.name}` : f.name} · Yr ${canopyYear} canopy (Ø ${(currentRadiusM * 2).toFixed(1)} m)`,
+              { sticky: true, className: "feature-label" },
+            )
+            .on("click", (ev) => {
+              L.DomEvent.stopPropagation(ev);
+              setSelectedId(f.id);
+            })
+            .addTo(group);
+        }
+
         const icon = L.divIcon({
           className: "",
           html: `<div class="emoji-marker" style="transform:translate(-50%,-50%) scale(${isSelected ? 1.3 : 1})">${meta.emoji}</div>`,
@@ -285,7 +536,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
       });
       layer.addTo(group);
     }
-  }, [features, selectedId, hiddenGroups, update]);
+  }, [features, selectedId, hiddenGroups, update, showCanopies, canopyYear, guilds, byId]);
 
   // ── Sun sector compass overlay ───────────────────────────
   React.useEffect(() => {
@@ -296,21 +547,14 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     const { lat, lng } = settings;
     const az = solsticeAzimuths(lat, lng);
     const rM = 190;
-    const pt = (deg: number, dist = rM): [number, number] => {
-      const rad = (deg * Math.PI) / 180;
-      const dLat = (Math.cos(rad) * dist) / 111_320;
-      const dLng = (Math.sin(rad) * dist) / (111_320 * Math.cos((lat * Math.PI) / 180));
-      return [lat + dLat, lng + dLng];
-    };
     const arc = (a: number, b: number, sunNorth: boolean, dist: number) => {
-      // Sweep through north (southern hemisphere) or south (northern)
       const pts: [number, number][] = [[lat, lng]];
       const target = sunNorth ? 0 : 180;
       const norm = (x: number) => ((x - target + 540) % 360) - 180;
       const sa = norm(a), sb = norm(b);
       for (let i = 0; i <= 32; i++) {
         const d = target + sa + ((sb - sa) * i) / 32;
-        pts.push(pt(d, dist));
+        pts.push(destinationPoint(lat, lng, d, dist));
       }
       pts.push([lat, lng]);
       return pts;
@@ -361,7 +605,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
       features: features.map((f) => ({
         type: "Feature",
         id: f.id,
-        properties: { name: f.name, category: f.category, notes: f.notes, guildId: f.guildId },
+        properties: { name: f.name, category: f.category, notes: f.notes, guildId: f.guildId, plantId: f.plantId, azimuth: f.azimuth, spread: f.spread },
         geometry: f.geometry,
       })),
     };
@@ -379,6 +623,10 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
             name: item.properties?.name ?? "Imported",
             category: (item.properties?.category as FeatureCategory) ?? "garden-bed",
             notes: item.properties?.notes ?? "",
+            guildId: item.properties?.guildId,
+            plantId: item.properties?.plantId,
+            azimuth: item.properties?.azimuth,
+            spread: item.properties?.spread,
             geometry: item.geometry,
             createdAt: new Date().toISOString(),
           });
@@ -392,15 +640,16 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
   const groups = ["Zones", "Growing", "Water", "Structures", "Sectors"] as const;
   const measure = selected ? geometryMeasure(selected.geometry) : {};
+  const isWedgeSector = selected ? WEDGE_SECTOR_CATS.has(selected.category) : false;
 
   return (
     <div className="relative h-[calc(100vh-4rem)] w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Left tool palette */}
-      <div className="absolute left-3 top-3 bottom-3 z-[500] flex w-72 max-w-[calc(100vw-24px)] flex-col gap-2 pointer-events-none">
-        <Card className="pointer-events-auto flex flex-col max-h-full overflow-hidden bg-surface/92 backdrop-blur-xl">
-          <div className="border-b border-border p-3.5">
+      <div className="absolute left-3 top-3 bottom-3 z-[500] flex w-76 max-w-[calc(100vw-24px)] flex-col gap-2 pointer-events-none">
+        <Card className="pointer-events-auto flex flex-col max-h-full overflow-hidden bg-surface/94 backdrop-blur-xl">
+          <div className="border-b border-border p-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <div className="font-display text-base font-semibold">Farm Designer</div>
               <div className="flex gap-1">
@@ -415,52 +664,143 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
                 ))}
               </div>
             </div>
-            <p className="mt-1 text-[11px] text-muted">Pick an element below, then click on the map to draw it.</p>
-            <div className="mt-2 relative">
-              <div className="flex gap-1">
-                <input
-                  value={addrQuery}
-                  onChange={(e) => setAddrQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      runMapAddressSearch();
-                    }
-                  }}
-                  placeholder={settings.address || "Search farm address…"}
-                  className="h-8 flex-1 min-w-0 rounded-lg border border-border bg-surface px-2.5 text-xs text-ink placeholder:text-muted focus:border-forest focus:outline-none"
-                />
+
+            {/* Search mode switcher: Address vs NSW Lot/DP */}
+            <div className="flex gap-1 rounded-lg bg-bg-2 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setSearchMode("address")}
+                className={cn("flex-1 rounded-md py-1 font-medium transition", searchMode === "address" ? "bg-surface text-ink shadow-sm" : "text-muted")}
+              >
+                Address Search
+              </button>
+              <button
+                type="button"
+                onClick={() => setSearchMode("lotdp")}
+                className={cn("flex-1 rounded-md py-1 font-medium transition inline-flex items-center justify-center gap-1", searchMode === "lotdp" ? "bg-surface text-ink shadow-sm" : "text-muted")}
+              >
+                <LandPlot className="h-3 w-3" /> NSW Lot / DP
+              </button>
+            </div>
+
+            {searchMode === "address" ? (
+              <div className="relative">
+                <div className="flex gap-1">
+                  <input
+                    value={addrQuery}
+                    onChange={(e) => setAddrQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        runMapAddressSearch();
+                      }
+                    }}
+                    placeholder={settings.address || "Search farm address…"}
+                    className="h-8 flex-1 min-w-0 rounded-lg border border-border bg-surface px-2.5 text-xs text-ink placeholder:text-muted focus:border-forest focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={runMapAddressSearch}
+                    disabled={addrSearching}
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-forest text-white dark:text-[#0d130f] hover:bg-forest-2"
+                    title="Find address & set farm location"
+                  >
+                    {addrSearching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+                {addrResults.length > 0 && (
+                  <div className="mt-1 rounded-xl border border-border bg-surface p-1 shadow-float max-h-40 overflow-y-auto space-y-0.5">
+                    {addrResults.map((r, i) => {
+                      const label = r.displayName || [r.name, r.admin1, r.country].filter(Boolean).join(", ");
+                      return (
+                        <button
+                          key={`${r.latitude}-${r.longitude}-${i}`}
+                          type="button"
+                          onClick={() => selectMapAddress(r)}
+                          className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11px] hover:bg-forest/10"
+                        >
+                          <MapPin className="h-3 w-3 shrink-0 text-forest" />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex gap-1">
+                  <input
+                    value={lotQuery}
+                    onChange={(e) => setLotQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        runNswLotDpImport();
+                      }
+                    }}
+                    placeholder="e.g. Lot 12 DP 755684"
+                    className="h-8 flex-1 min-w-0 rounded-lg border border-border bg-surface px-2.5 text-xs text-ink placeholder:text-muted focus:border-forest focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={runNswLotDpImport}
+                    disabled={lotLoading}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-forest px-2.5 text-[11px] font-semibold text-white dark:text-[#0d130f] hover:bg-forest-2 disabled:opacity-60"
+                    title="Fetch exact NSW Spatial boundary & mapped creeks"
+                  >
+                    {lotLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Waves className="h-3 w-3" />}
+                    Map Lot
+                  </button>
+                </div>
+                <p className="text-[10px] text-muted leading-snug">
+                  Imports exact NSW cadastre boundary sections + mapped creeks automatically.
+                </p>
+                {sharedProps.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {sharedProps.slice(0, 2).map((sp, i) => (
+                      <button
+                        key={`${sp.source}-${i}`}
+                        type="button"
+                        onClick={() => importSharedProperty(sp)}
+                        className="rounded-md border border-forest/30 bg-forest/10 px-2 py-0.5 text-[10px] font-medium text-forest hover:bg-forest/20"
+                      >
+                        ↙ Import {sp.name} ({sp.source === "grazing" ? "Grazing" : "Regen"})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Canopy Growth Time-Slider */}
+            <div className="rounded-xl border border-border/80 bg-bg-2/70 px-2.5 py-2 space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
                 <button
                   type="button"
-                  onClick={runMapAddressSearch}
-                  disabled={addrSearching}
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-forest text-white dark:text-[#0d130f] hover:bg-forest-2"
-                  title="Find address & set farm location"
+                  onClick={() => setShowCanopies((v) => !v)}
+                  className={cn("inline-flex items-center gap-1 font-medium", showCanopies ? "text-forest" : "text-muted")}
                 >
-                  <Search className="h-3.5 w-3.5" />
+                  <TreeDeciduous className="h-3.5 w-3.5" />
+                  Tree Canopies: <strong>Yr {canopyYear}</strong>
                 </button>
+                <span className="text-[10px] text-muted">{Math.round(canopyGrowthFactor(canopyYear) * 100)}%</span>
               </div>
-              {addrResults.length > 0 && (
-                <div className="mt-1 rounded-xl border border-border bg-surface p-1 shadow-float max-h-40 overflow-y-auto space-y-0.5">
-                  {addrResults.map((r, i) => {
-                    const label = r.displayName || [r.name, r.admin1, r.country].filter(Boolean).join(", ");
-                    return (
-                      <button
-                        key={`${r.latitude}-${r.longitude}-${i}`}
-                        type="button"
-                        onClick={() => selectMapAddress(r)}
-                        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11px] hover:bg-forest/10"
-                      >
-                        <MapPin className="h-3 w-3 shrink-0 text-forest" />
-                        <span className="truncate">{label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+              {showCanopies && (
+                <input
+                  type="range"
+                  min={1}
+                  max={15}
+                  value={canopyYear}
+                  onChange={(e) => setCanopyYear(Number(e.target.value))}
+                  className="w-full h-1.5 accent-forest cursor-pointer"
+                  aria-label="Canopy growth year"
+                />
               )}
             </div>
+
             {drawing && (
-              <div className="mt-2 flex items-center justify-between rounded-xl bg-forest/15 px-2.5 py-1.5 text-xs font-medium text-forest">
+              <div className="flex items-center justify-between rounded-xl bg-forest/15 px-2.5 py-1.5 text-xs font-medium text-forest">
                 <span>Drawing {CAT_MAP[activeCat].label}…</span>
                 <button onClick={stopDraw} className="underline">Cancel</button>
               </div>
@@ -500,14 +840,37 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
           </div>
 
           <div className="border-t border-border p-2.5 flex flex-wrap items-center justify-between gap-1 text-xs">
-            <button onClick={() => setShowSunArc((v) => !v)} className={cn("inline-flex items-center gap-1 rounded-lg px-2 py-1", showSunArc ? "bg-sun/20 text-ink font-medium" : "text-muted")}>
-              <Sun className="h-3.5 w-3.5" /> Sun arcs
+            <button onClick={() => setShowSunArc((v) => !v)} className={cn("inline-flex items-center gap-1 rounded-lg px-2 py-1", showSunArc ? "bg-sun/20 text-ink font-medium" : "text-muted")} title="Toggle Solstice Sun Arcs">
+              <Sun className="h-3.5 w-3.5" /> Sun
             </button>
-            <button onClick={flyHome} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink">
-              <Locate className="h-3.5 w-3.5" /> Centre
+            <button onClick={dropPinAtGps} disabled={gpsBusy} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-forest hover:bg-forest/10 font-medium" title="Drop a pin at your current paddock GPS">
+              {gpsBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Navigation className="h-3.5 w-3.5" />} GPS Pin
             </button>
-            <button onClick={setHomeHere} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink" title="Set farm coordinates to current map centre">
-              <Crosshair className="h-3.5 w-3.5" /> Set home
+            <button onClick={flyHome} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink" title="Center on farm">
+              <Locate className="h-3.5 w-3.5" />
+            </button>
+            <button onClick={setHomeHere} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink" title="Set farm centre to current view">
+              <Crosshair className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={() => {
+                exportPermacultureMasterPlanPdf(store, settings, allPlants);
+                toast.success("Downloaded Permaculture Master Plan PDF");
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink"
+              title="Export Permaculture Master Plan PDF"
+            >
+              <FileText className="h-3.5 w-3.5" /> PDF
+            </button>
+            <button
+              onClick={() => {
+                const n = exportNurseryOrderCsv(store, settings, allPlants);
+                toast.success(n ? `Exported ${n} species to Nursery CSV` : "Exported empty nursery list (add guilds/plantings first)");
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink"
+              title="Export Nursery Order CSV"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> CSV
             </button>
             <button onClick={exportGeoJSON} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink" title="Export GeoJSON">
               <Download className="h-3.5 w-3.5" />
@@ -522,8 +885,8 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Right inspector */}
       {selected && (
-        <div className="absolute right-3 top-3 z-[500] w-80 max-w-[calc(100vw-24px)]">
-          <Card className="p-4 bg-surface/95 backdrop-blur-xl space-y-3">
+        <div className="absolute right-3 top-3 bottom-3 z-[500] w-80 max-w-[calc(100vw-24px)] pointer-events-none flex flex-col">
+          <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin p-4 bg-surface/95 backdrop-blur-xl space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-2xl">{CAT_MAP[selected.category]?.emoji}</span>
@@ -546,11 +909,139 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
             {(measure.areaM2 !== undefined || measure.lengthM !== undefined) && (
               <div className="flex items-center gap-2 rounded-xl bg-bg-2 px-3 py-2 text-xs">
-                <Ruler className="h-4 w-4 text-forest" />
+                <Ruler className="h-4 w-4 text-forest shrink-0" />
                 {measure.areaM2 !== undefined && (
                   <span><strong>{fmtNumber(measure.areaM2, 0)} m²</strong> ({(measure.areaM2 / 10_000).toFixed(2)} ha)</span>
                 )}
                 {measure.lengthM !== undefined && <span><strong>{fmtNumber(measure.lengthM, 0)} m</strong> long</span>}
+              </div>
+            )}
+
+            {/* Elevation Profile & Swale Contour Check for any LineString */}
+            {selected.geometry.type === "LineString" && (
+              <div className="rounded-xl border border-border bg-bg-2/70 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold inline-flex items-center gap-1.5">
+                    <Mountain className="h-3.5 w-3.5 text-forest" /> Elevation &amp; Contour Check
+                  </span>
+                  <Button size="sm" variant="secondary" onClick={runElevationCheck} disabled={elevLoading} className="h-7 px-2 text-[11px]">
+                    {elevLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : "Sample Slope"}
+                  </Button>
+                </div>
+                {elevProfile ? (
+                  <div className="space-y-2 text-[11px]">
+                    <div className={cn("rounded-lg px-2.5 py-1.5 font-medium flex items-center gap-1.5", elevProfile.onContour ? "bg-forest/15 text-forest" : "bg-terra/15 text-terra")}>
+                      {elevProfile.onContour ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
+                      {elevProfile.onContour
+                        ? `On-contour (${elevProfile.avgSlopePct}% avg grade)`
+                        : `Off-contour (${elevProfile.avgSlopePct}% avg · ${elevProfile.maxSegmentSlopePct}% max)`}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-lg bg-surface p-1.5">
+                        <div className="text-[10px] text-muted">Start</div>
+                        <strong>{elevProfile.startElevM} m</strong>
+                      </div>
+                      <div className="rounded-lg bg-surface p-1.5">
+                        <div className="text-[10px] text-muted">End</div>
+                        <strong>{elevProfile.endElevM} m</strong>
+                      </div>
+                      <div className="rounded-lg bg-surface p-1.5">
+                        <div className="text-[10px] text-muted">Drop</div>
+                        <strong>{elevProfile.netDropM} m</strong>
+                      </div>
+                    </div>
+                    <div className="flex items-end gap-1 h-12 pt-1">
+                      {elevProfile.points.map((pt, i) => {
+                        const span = Math.max(1, elevProfile.maxElevM - elevProfile.minElevM);
+                        const hPct = 20 + ((pt.elevM - elevProfile.minElevM) / span) * 80;
+                        return (
+                          <div key={i} className="flex-1 flex flex-col items-center justify-end h-full">
+                            <div
+                              className="w-full rounded-t bg-water/80"
+                              style={{ height: `${hPct}%` }}
+                              title={`${pt.distM}m: ${pt.elevM}m ASL`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-muted">
+                    Checks elevation along this line (free Open-Meteo DEM) to verify swales stay ≤1.5% grade.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Directional Sector Wedge Controls (Wind / Fire / Sun) */}
+            {isWedgeSector && selected.geometry.type === "Point" && (
+              <div className="rounded-xl border border-border bg-bg-2/70 p-3 space-y-2.5">
+                <div className="text-xs font-semibold inline-flex items-center gap-1.5">
+                  <Compass className="h-3.5 w-3.5 text-forest" /> Sector Wedge Bearing
+                </div>
+                <Field label={`Direction — ${selected.azimuth ?? 270}° (${compassLabel(selected.azimuth ?? 270)})`}>
+                  <input
+                    type="range"
+                    min={0}
+                    max={355}
+                    step={5}
+                    value={selected.azimuth ?? 270}
+                    onChange={(e) => update("features", selected.id, { azimuth: Number(e.target.value) })}
+                    className="w-full accent-forest"
+                  />
+                </Field>
+                <Field label={`Wedge spread — ${selected.spread ?? 55}°`}>
+                  <input
+                    type="range"
+                    min={20}
+                    max={150}
+                    step={5}
+                    value={selected.spread ?? 55}
+                    onChange={(e) => update("features", selected.id, { spread: Number(e.target.value) })}
+                    className="w-full accent-forest"
+                  />
+                </Field>
+              </div>
+            )}
+
+            {/* Specimen Tree Species + Mature Canopy Radius */}
+            {selected.geometry.type === "Point" && !isWedgeSector && (
+              <div className="space-y-2">
+                <Field label="Specimen Tree / Canopy Species">
+                  <Select
+                    value={selected.plantId ?? ""}
+                    onChange={(e) => {
+                      const pid = e.target.value || undefined;
+                      const pl = byId(pid);
+                      update("features", selected.id, {
+                        plantId: pid,
+                        name: pl && (selected.name === "Specimen Tree" || selected.name === "GPS Specimen Tree") ? pl.name : selected.name,
+                        canopyRadiusM: pl ? Math.max(1.2, Number((pl.spacing / 2).toFixed(1))) : selected.canopyRadiusM,
+                      });
+                    }}
+                  >
+                    <option value="">None (custom pin)</option>
+                    {canopyTrees.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.emoji} {p.name} (Ø {p.spacing}m)
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {(selected.category === "tree" || selected.plantId) && (
+                  <Field label={`Mature Canopy Radius — ${selected.canopyRadiusM ?? 3.5} m (Ø ${((selected.canopyRadiusM ?? 3.5) * 2).toFixed(1)} m)`}>
+                    <input
+                      type="range"
+                      min={1}
+                      max={15}
+                      step={0.5}
+                      value={selected.canopyRadiusM ?? 3.5}
+                      onChange={(e) => update("features", selected.id, { canopyRadiusM: Number(e.target.value) })}
+                      className="w-full accent-forest"
+                    />
+                  </Field>
+                )}
               </div>
             )}
 

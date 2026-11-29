@@ -12,7 +12,7 @@ import { useAllPlants, useFarm } from "@/lib/store";
 import { canSowNow, greeting, moonInfo, seasonFor, sunInfo } from "@/lib/seasons";
 import { useWeather, weatherAlerts, wmo } from "@/lib/weather";
 import { cn, fmtDate, fmtMoney, fmtNumber, relativeDay, todayISO } from "@/lib/utils";
-import { Badge, Button, Card, CardHeader, FadeIn, Progress, Skeleton } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, FadeIn, Field, Input, Modal, Progress, Skeleton } from "@/components/ui";
 import { buildDemo, DEMO_SETTINGS } from "@/lib/demo";
 
 export default function DashboardPage() {
@@ -25,10 +25,12 @@ export default function DashboardPage() {
   const features = useFarm((s) => s.features);
   const guilds = useFarm((s) => s.guilds);
   const compost = useFarm((s) => s.compost);
-  const update = useFarm((s) => s.update);
+  const setTaskStatus = useFarm((s) => s.setTaskStatus);
   const add = useFarm((s) => s.add);
   const replaceAll = useFarm((s) => s.replaceAll);
   const plants = useAllPlants();
+  const [eggOpen, setEggOpen] = React.useState(false);
+  const [eggCount, setEggCount] = React.useState("12");
 
   const { data: weather, loading: wLoading } = useWeather(settings.lat, settings.lng);
   const moon = moonInfo();
@@ -45,7 +47,10 @@ export default function DashboardPage() {
   // Totals
   const totalWaterCap = water.reduce((a, w) => a + w.capacityL, 0);
   const totalWaterLvl = water.reduce((a, w) => a + w.levelL, 0);
+  const totalWaterCatch = water.reduce((a, w) => a + w.catchmentM2, 0);
   const waterPct = totalWaterCap ? Math.round((totalWaterLvl / totalWaterCap) * 100) : 0;
+  const rain7dMm = weather ? weather.daily.reduce((a, d) => a + (d.rain ?? 0), 0) : 0;
+  const rainHarvest7dL = Math.round(totalWaterCatch * rain7dMm * 0.85);
 
   const thirtyAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
   const recentHarvests = harvests.filter((h) => h.date >= thirtyAgo);
@@ -70,16 +75,27 @@ export default function DashboardPage() {
 
   const toggleTask = (t: (typeof tasks)[number]) => {
     const done = t.status !== "done";
-    update("tasks", t.id, { status: done ? "done" : "todo", completedAt: done ? todayISO() : undefined });
-    if (done) toast.success(`Completed: ${t.title}`);
+    const { spawned } = setTaskStatus(t.id, done ? "done" : "todo");
+    if (spawned) {
+      toast.success(`Completed: ${t.title} — next ${t.recurrence} task scheduled for ${spawned.due}`);
+    } else if (done) {
+      toast.success(`Completed: ${t.title}`);
+    }
   };
 
   const quickEggs = () => {
     const chooks = animals.find((a) => a.species === "chicken" || a.species === "duck");
     if (!chooks) return toast.info("Add a flock on the Animals page first");
-    const n = Number(prompt("How many eggs today?", "12"));
-    if (!n) return;
+    setEggCount("12");
+    setEggOpen(true);
+  };
+
+  const submitEggs = () => {
+    const chooks = animals.find((a) => a.species === "chicken" || a.species === "duck");
+    const n = Number(eggCount);
+    if (!chooks || !Number.isFinite(n) || n <= 0) return;
     add("animalLogs", { animalId: chooks.id, date: todayISO(), type: "eggs", value: n, notes: "" });
+    setEggOpen(false);
     toast.success(`Logged ${n} eggs 🥚`);
   };
 
@@ -162,7 +178,10 @@ export default function DashboardPage() {
             </div>
             <div className="mt-2 font-display text-3xl font-semibold">{waterPct}%</div>
             <Progress value={waterPct} color="var(--water)" className="mt-2" />
-            <div className="mt-1 text-xs text-muted">{fmtNumber(totalWaterLvl / 1000, 0)}k / {fmtNumber(totalWaterCap / 1000, 0)}k L</div>
+            <div className="mt-1 text-xs text-muted">
+              {fmtNumber(totalWaterLvl / 1000, 0)}k / {fmtNumber(totalWaterCap / 1000, 0)}k L
+              {rainHarvest7dL > 0 ? ` · +${fmtNumber(rainHarvest7dL)} L rain (7d)` : ""}
+            </div>
           </Card>
 
           <Card className="p-5">
@@ -363,6 +382,22 @@ export default function DashboardPage() {
           </Card>
         </FadeIn>
       </div>
+
+      <Modal
+        open={eggOpen}
+        onClose={() => setEggOpen(false)}
+        title="Log Today's Eggs"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setEggOpen(false)}>Cancel</Button>
+            <Button onClick={submitEggs}>Save Eggs</Button>
+          </>
+        }
+      >
+        <Field label="How many eggs collected today?">
+          <Input type="number" min={1} value={eggCount} onChange={(e) => setEggCount(e.target.value)} autoFocus />
+        </Field>
+      </Modal>
     </div>
   );
 }

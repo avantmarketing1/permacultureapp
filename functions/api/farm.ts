@@ -32,7 +32,25 @@ export async function onRequestGet(ctx: PagesContext): Promise<Response> {
     .all<{ collection: string; data_json: string }>();
 
   const collections: Record<string, unknown[]> = Object.fromEntries(COLLECTIONS.map((c) => [c, []]));
+  const scenarios: unknown[] = [];
+  let meta: Record<string, unknown> = {};
   for (const r of results) {
+    if (r.collection === "scenarios") {
+      try {
+        scenarios.push(JSON.parse(r.data_json));
+      } catch {
+        /* ignore */
+      }
+      continue;
+    }
+    if (r.collection === "meta") {
+      try {
+        meta = { ...meta, ...(JSON.parse(r.data_json) as Record<string, unknown>) };
+      } catch {
+        /* ignore */
+      }
+      continue;
+    }
     if (collections[r.collection]) {
       try {
         collections[r.collection].push(JSON.parse(r.data_json));
@@ -51,12 +69,15 @@ export async function onRequestGet(ctx: PagesContext): Promise<Response> {
       lat: farmRow.lat,
       lng: farmRow.lng,
       address: farmRow.address,
+      lotDp: typeof meta.lotDp === "string" ? meta.lotDp : undefined,
       climate: farmRow.climate,
       areaHa: farmRow.area_ha,
       currency: farmRow.currency,
       elevation: farmRow.elevation ?? undefined,
       onboarded: Boolean(farmRow.onboarded),
     },
+    scenarios: scenarios.length > 0 ? scenarios : undefined,
+    activeScenarioId: typeof meta.activeScenarioId === "string" ? meta.activeScenarioId : undefined,
     ...collections,
   });
 }
@@ -107,6 +128,22 @@ export async function onRequestPut(ctx: PagesContext): Promise<Response> {
       const id = item?.id ?? `${idx}`;
       stmts.push(insertItem.bind(user.id, col, id, idx, JSON.stringify(item), now));
     });
+  }
+
+  // Persist optional multi-property/design scenarios & extra metadata (lotDp, activeScenarioId)
+  if (Array.isArray(payload.scenarios)) {
+    (payload.scenarios as { id?: string }[]).forEach((sc, idx) => {
+      const id = sc?.id ?? `sc-${idx}`;
+      stmts.push(insertItem.bind(user.id, "scenarios", id, idx, JSON.stringify(sc), now));
+    });
+  }
+  const metaPayload: Record<string, unknown> = {};
+  if (typeof s.lotDp === "string" && s.lotDp.trim()) metaPayload.lotDp = s.lotDp.trim();
+  if (typeof payload.activeScenarioId === "string" && payload.activeScenarioId) {
+    metaPayload.activeScenarioId = payload.activeScenarioId;
+  }
+  if (Object.keys(metaPayload).length > 0) {
+    stmts.push(insertItem.bind(user.id, "meta", "farm-meta", 0, JSON.stringify(metaPayload), now));
   }
 
   await db.batch(stmts);

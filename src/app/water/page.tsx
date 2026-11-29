@@ -3,12 +3,12 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Calculator, Droplets, Plus, Trash } from "lucide-react";
+import { Calculator, CloudRain, Droplets, Plus, Trash } from "lucide-react";
 import { useFarm } from "@/lib/store";
 import { MONTHS } from "@/lib/seasons";
-import { fetchMonthlyRainfall } from "@/lib/weather";
+import { fetchMonthlyRainfall, useWeather } from "@/lib/weather";
 import { fmtNumber } from "@/lib/utils";
-import { Button, Card, CardHeader, ConfirmButton, Field, Input, Modal, PageHeader, Progress, Select } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, ConfirmButton, Field, Input, Modal, PageHeader, Progress, Select } from "@/components/ui";
 
 export default function WaterPage() {
   const water = useFarm((s) => s.water);
@@ -16,10 +16,12 @@ export default function WaterPage() {
   const add = useFarm((s) => s.add);
   const update = useFarm((s) => s.update);
   const remove = useFarm((s) => s.remove);
+  const { data: forecast } = useWeather(settings.lat, settings.lng);
 
   const [rain, setRain] = React.useState<number[]>([120, 140, 130, 90, 70, 55, 45, 40, 45, 70, 95, 115]);
   const [roofM2, setRoofM2] = React.useState(280);
   const [eff, setEff] = React.useState(0.85);
+  const [dailyUseL, setDailyUseL] = React.useState(600);
   const [swaleLen, setSwaleLen] = React.useState(80);
   const [swaleCatchM, setSwaleCatchM] = React.useState(25);
   const [stormMm, setStormMm] = React.useState(50);
@@ -28,6 +30,15 @@ export default function WaterPage() {
   React.useEffect(() => {
     fetchMonthlyRainfall(settings.lat, settings.lng).then(setRain).catch(() => {});
   }, [settings.lat, settings.lng]);
+
+  const totalCapL = water.reduce((a, w) => a + w.capacityL, 0);
+  const totalLevelL = water.reduce((a, w) => a + w.levelL, 0);
+  const totalCatchM2 = water.reduce((a, w) => a + w.catchmentM2, 0) || roofM2;
+  const rain7dMm = forecast ? Math.round(forecast.daily.reduce((a, d) => a + (d.rain ?? 0), 0) * 10) / 10 : 0;
+  const forecastHarvestL = Math.round(totalCatchM2 * rain7dMm * eff);
+  const projectedLevelL = Math.min(totalCapL || totalLevelL + forecastHarvestL, totalLevelL + forecastHarvestL);
+  const projectedPct = totalCapL ? Math.round((projectedLevelL / totalCapL) * 100) : 0;
+  const daysAutonomy = dailyUseL > 0 ? Math.round(totalLevelL / dailyUseL) : 0;
 
   const annualRain = rain.reduce((a, b) => a + b, 0);
   const annualHarvestL = Math.round(roofM2 * annualRain * eff);
@@ -47,6 +58,40 @@ export default function WaterPage() {
         subtitle="Slow it, spread it, sink it, store it — track tanks & dams and size your roof catchment and contour swales."
         actions={<Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Add tank / dam</Button>}
       />
+
+      {/* Live 7-Day Rainfall-to-Tank Harvest Forecast */}
+      <Card className="p-5 bg-gradient-to-br from-water/10 via-surface to-surface border-water/25">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-water">
+              <CloudRain className="h-4 w-4" /> Live 7-Day Rainfall-to-Tank Forecast
+            </div>
+            <div className="font-display text-2xl font-semibold">
+              +{fmtNumber(forecastHarvestL)} L projected from {rain7dMm} mm rain
+            </div>
+            <p className="text-xs text-muted">
+              Across {fmtNumber(totalCatchM2)} m² catchment ({Math.round(eff * 100)}% runoff)
+              {totalCapL > 0 ? ` · Projected tanks after rain: ${projectedPct}% (${fmtNumber(projectedLevelL)} L)` : ""}
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl border border-border bg-surface px-3 py-2 text-xs">
+              <div className="text-muted">Daily farm use (L/day)</div>
+              <input
+                type="number"
+                min={50}
+                step={50}
+                value={dailyUseL}
+                onChange={(e) => setDailyUseL(Math.max(50, Number(e.target.value) || 50))}
+                className="mt-0.5 w-24 bg-transparent font-semibold text-ink focus:outline-none"
+              />
+            </div>
+            <Badge tone={daysAutonomy < 14 ? "terra" : "forest"}>
+              {daysAutonomy} days stored autonomy
+            </Badge>
+          </div>
+        </div>
+      </Card>
 
       {/* Storage cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

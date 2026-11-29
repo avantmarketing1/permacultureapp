@@ -10,24 +10,33 @@ import { Badge, Button, Card, CardHeader, ConfirmButton, Field, Input, Modal, Pa
 export default function SoilPage() {
   const soilTests = useFarm((s) => s.soilTests);
   const compost = useFarm((s) => s.compost);
+  const features = useFarm((s) => s.features);
   const add = useFarm((s) => s.add);
   const update = useFarm((s) => s.update);
   const remove = useFarm((s) => s.remove);
 
   const [testOpen, setTestOpen] = React.useState(false);
   const [pileOpen, setPileOpen] = React.useState(false);
+  const [tempTargetId, setTempTargetId] = React.useState<string | null>(null);
+  const [tempVal, setTempVal] = React.useState("60");
+  const [tempTurned, setTempTurned] = React.useState(true);
 
   // C:N ratio calculator
   const [greens, setGreens] = React.useState(2); // buckets of kitchen/manure/grass (C:N ~15)
   const [browns, setBrowns] = React.useState(3); // buckets of dry leaves/woodchips/straw (C:N ~60)
   const cnRatio = Math.round((greens * 15 + browns * 60) / Math.max(1, greens + browns));
 
-  const logTemp = (p: (typeof compost)[number]) => {
-    const t = Number(prompt("Compost core temperature (°C):", "60"));
-    if (!t) return;
-    const turned = confirm("Did you turn the pile today?");
-    update("compost", p.id, { readings: [...p.readings, { date: todayISO(), tempC: t, turned }] });
-    toast.success(`Logged ${t}°C`);
+  const tempTarget = compost.find((c) => c.id === tempTargetId) ?? null;
+
+  const submitTemp = () => {
+    if (!tempTarget) return;
+    const t = Number(tempVal);
+    if (!Number.isFinite(t) || t <= 0) return;
+    update("compost", tempTarget.id, {
+      readings: [...tempTarget.readings, { date: todayISO(), tempC: t, turned: tempTurned }],
+    });
+    setTempTargetId(null);
+    toast.success(`Logged ${t}°C for ${tempTarget.name}`);
   };
 
   return (
@@ -56,14 +65,17 @@ export default function SoilPage() {
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="font-semibold">{p.name}</div>
-                      <div className="text-xs text-muted capitalize">{p.method} · started {fmtDate(p.started)}</div>
+                      <div className="text-xs text-muted capitalize">
+                        {p.method === "mushroom-blocks" ? "🍄 Spent Mushroom Blocks" : p.method} · started {fmtDate(p.started)}
+                        {p.featureId ? ` · → ${features.find((f) => f.id === p.featureId)?.name ?? "Food Forest"}` : ""}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       {last && <Badge tone="terra">🌡️ {last.tempC}°C</Badge>}
                       <Select value={p.status} onChange={(e) => update("compost", p.id, { status: e.target.value as typeof p.status })} className="h-8 w-auto text-xs px-2 pr-6">
                         {(["building", "cooking", "curing", "ready", "used"] as const).map((s) => <option key={s} value={s}>{s}</option>)}
                       </Select>
-                      <Button size="sm" variant="secondary" onClick={() => logTemp(p)}>+ Temp</Button>
+                      <Button size="sm" variant="secondary" onClick={() => { setTempVal(String(last?.tempC ?? 60)); setTempTurned(true); setTempTargetId(p.id); }}>+ Temp</Button>
                       <ConfirmButton onConfirm={() => remove("compost", p.id)}><Trash className="h-3.5 w-3.5 text-muted" /></ConfirmButton>
                     </div>
                   </div>
@@ -130,7 +142,28 @@ export default function SoilPage() {
       </Card>
 
       <NewTestModal open={testOpen} onClose={() => setTestOpen(false)} onAdd={(x) => { add("soilTests", x); toast.success("Saved soil test"); }} />
-      <NewPileModal open={pileOpen} onClose={() => setPileOpen(false)} onAdd={(x) => { add("compost", x); toast.success("Started compost pile"); }} />
+      <NewPileModal open={pileOpen} onClose={() => setPileOpen(false)} features={features} onAdd={(x) => { add("compost", x); toast.success("Started compost / fungal mulch batch"); }} />
+      <Modal
+        open={Boolean(tempTarget)}
+        onClose={() => setTempTargetId(null)}
+        title={`Log Temperature — ${tempTarget?.name ?? ""}`}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setTempTargetId(null)}>Cancel</Button>
+            <Button onClick={submitTemp}>Save Reading</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Core temperature (°C)">
+            <Input type="number" min={5} max={90} value={tempVal} onChange={(e) => setTempVal(e.target.value)} />
+          </Field>
+          <label className="flex items-center gap-2 text-sm cursor-pointer">
+            <input type="checkbox" checked={tempTurned} onChange={(e) => setTempTurned(e.target.checked)} className="h-4 w-4 accent-forest" />
+            Turned / aerated the pile today
+          </label>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -158,16 +191,45 @@ function NewTestModal({ open, onClose, onAdd }: { open: boolean; onClose: () => 
   );
 }
 
-function NewPileModal({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (p: Omit<import("@/lib/types").CompostPile, "id">) => void }) {
+function NewPileModal({
+  open,
+  onClose,
+  features,
+  onAdd,
+}: {
+  open: boolean;
+  onClose: () => void;
+  features: import("@/lib/types").MapFeature[];
+  onAdd: (p: Omit<import("@/lib/types").CompostPile, "id">) => void;
+}) {
   const [name, setName] = React.useState("");
-  const [method, setMethod] = React.useState<"hot" | "cold" | "worm" | "bokashi" | "jadam" | "hugel">("hot");
+  const [method, setMethod] = React.useState<import("@/lib/types").CompostPile["method"]>("hot");
+  const [featureId, setFeatureId] = React.useState("");
   const [notes, setNotes] = React.useState("");
   return (
-    <Modal open={open} onClose={onClose} title="New compost pile" footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => { if (!name) return; onAdd({ name, method, started: todayISO(), status: "building", readings: [], notes }); onClose(); }}>Save</Button></>}>
+    <Modal open={open} onClose={onClose} title="New compost / spent-block batch" footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => { if (!name) return; onAdd({ name, method, featureId: featureId || undefined, started: todayISO(), status: "building", readings: [], notes }); setName(""); setNotes(""); onClose(); }}>Save</Button></>}>
       <div className="space-y-3">
-        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Bay 3 — Berkeley" /></Field>
-        <Field label="Method"><Select value={method} onChange={(e) => setMethod(e.target.value as typeof method)}><option value="hot">Berkeley 18-day hot</option><option value="cold">Cold / passive</option><option value="worm">Vermicompost (worms)</option><option value="bokashi">Bokashi</option><option value="jadam">JADAM / Korean natural</option><option value="hugel">Hugelkultur mound</option></Select></Field>
-        <Field label="Ingredients / notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Spent Lion's Mane Blocks → Orchard" /></Field>
+        <Field label="Method">
+          <Select value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
+            <option value="mushroom-blocks">🍄 Spent Mushroom Blocks (Fungal Mulch)</option>
+            <option value="hot">Berkeley 18-day hot</option>
+            <option value="cold">Cold / passive</option>
+            <option value="worm">Vermicompost (worms)</option>
+            <option value="bokashi">Bokashi</option>
+            <option value="jadam">JADAM / Korean natural</option>
+            <option value="hugel">Hugelkultur mound</option>
+          </Select>
+        </Field>
+        {features.length > 0 && (
+          <Field label="Target Food Forest / Zone (optional)">
+            <Select value={featureId} onChange={(e) => setFeatureId(e.target.value)}>
+              <option value="">Not assigned</option>
+              {features.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </Select>
+          </Field>
+        )}
+        <Field label="Ingredients / notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. 24 spent Oyster & Lion's Mane blocks capped with hardwood woodchips" /></Field>
       </div>
     </Modal>
   );

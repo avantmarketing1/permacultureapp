@@ -48,7 +48,7 @@ export default function TasksPage() {
   const features = useFarm((s) => s.features);
   const settings = useFarm((s) => s.settings);
   const add = useFarm((s) => s.add);
-  const update = useFarm((s) => s.update);
+  const setTaskStatus = useFarm((s) => s.setTaskStatus);
   const remove = useFarm((s) => s.remove);
 
   const [cat, setCat] = React.useState<TaskCategory | "all">("all");
@@ -61,19 +61,11 @@ export default function TasksPage() {
   const season = seasonFor(new Date(), settings.lat);
 
   const move = (t: Task, status: TaskStatus) => {
-    update("tasks", t.id, { status, completedAt: status === "done" ? todayISO() : undefined });
-    if (status === "done" && t.recurrence !== "none") {
-      const days = { daily: 1, weekly: 7, fortnightly: 14, monthly: 30, yearly: 365, none: 0 }[t.recurrence];
-      const next = new Date();
-      next.setDate(next.getDate() + days);
-      add("tasks", {
-        ...t,
-        id: undefined,
-        status: "todo",
-        due: next.toISOString().slice(0, 10),
-        completedAt: undefined,
-      });
-      toast.success(`Completed — next ${t.recurrence} task scheduled`);
+    const { spawned } = setTaskStatus(t.id, status);
+    if (spawned) {
+      toast.success(`Completed — next ${t.recurrence} task scheduled for ${spawned.due}`);
+    } else if (status === "done") {
+      toast.success(`Completed: ${t.title}`);
     }
   };
 

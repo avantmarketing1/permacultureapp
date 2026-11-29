@@ -19,6 +19,8 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "idb-keyval": "^6.3.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.72.0",
     "motion": "^14.13.0",

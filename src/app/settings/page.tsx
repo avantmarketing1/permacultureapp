@@ -2,22 +2,25 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Cloud, Database, Download, KeyRound, MapPin, Moon, RefreshCw, RotateCcw, Search, Sparkles, Sun, Upload } from "lucide-react";
-import { EMPTY_COLLECTIONS, useFarm } from "@/lib/store";
+import { Cloud, Copy, Database, Download, FileSpreadsheet, FileText, KeyRound, Layers, MapPin, Moon, Plus, RefreshCw, RotateCcw, Search, Sparkles, Sun, Trash, Upload } from "lucide-react";
+import { EMPTY_COLLECTIONS, useAllPlants, useFarm } from "@/lib/store";
 import { pullFromCloud, pushToCloud, useCloud } from "@/lib/cloud";
 import { buildDemo, DEMO_SETTINGS } from "@/lib/demo";
+import { exportNurseryOrderCsv, exportPermacultureMasterPlanPdf } from "@/lib/export";
 import { CLIMATES, type Climate } from "@/lib/types";
 import { fetchElevation, geocode, guessClimate, type GeoResult } from "@/lib/weather";
 import { downloadFile } from "@/lib/utils";
-import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, Select } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, ConfirmButton, Field, Input, PageHeader, Select } from "@/components/ui";
 import { CloudAuthModal } from "@/components/cloud-auth-modal";
 
 export default function SettingsPage() {
   const state = useFarm();
-  const { settings, theme, setTheme, updateSettings, replaceAll, reset } = state;
+  const { settings, scenarios, activeScenarioId, theme, setTheme, updateSettings, createScenario, switchScenario, deleteScenario, replaceAll, reset } = state;
+  const allPlants = useAllPlants();
   const cloud = useCloud();
   const [geminiKey, setGeminiKey] = React.useState("");
   const [authOpen, setAuthOpen] = React.useState(false);
+  const [scenarioName, setScenarioName] = React.useState("");
 
   // Address geocoding state
   const [addressInput, setAddressInput] = React.useState(settings.address);
@@ -255,6 +258,13 @@ export default function SettingsPage() {
             <Field label="Currency">
               <Input value={settings.currency} onChange={(e) => updateSettings({ currency: e.target.value })} />
             </Field>
+            <Field label="NSW Lot / DP (optional)">
+              <Input
+                value={settings.lotDp ?? ""}
+                onChange={(e) => updateSettings({ lotDp: e.target.value })}
+                placeholder="e.g. Lot 12 DP 755684"
+              />
+            </Field>
             <Field label="Appearance">
               <div className="flex gap-1.5">
                 {(
@@ -348,11 +358,104 @@ export default function SettingsPage() {
             </div>
           </Card>
 
-          {/* Local Backup & Demo */}
+          {/* Multiple Design Scenarios / Properties */}
           <Card>
-            <CardHeader icon={<Database className="h-4 w-4" />} title="Backup, demo & reset" subtitle="Export or import a full JSON snapshot at any time." />
+            <CardHeader
+              icon={<Layers className="h-4 w-4" />}
+              title="Properties & Design Scenarios"
+              subtitle="Compare 'Current Land' vs '5-Year Vision' or manage multiple properties without overwriting your map."
+            />
+            <div className="px-5 pb-5 space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  value={scenarioName}
+                  onChange={(e) => setScenarioName(e.target.value)}
+                  placeholder="e.g. 5-Year Food Forest Vision"
+                  className="flex-1 min-w-[180px]"
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const sc = createScenario(scenarioName || `${settings.name} — 5-Yr Vision`, "duplicate");
+                    setScenarioName("");
+                    toast.success(`Duplicated scenario: ${sc.name}`);
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" /> Duplicate
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const sc = createScenario(scenarioName || "New Property", "blank");
+                    setScenarioName("");
+                    toast.success(`Created blank property: ${sc.name}`);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" /> New Blank
+                </Button>
+              </div>
+              {scenarios.length > 0 && (
+                <div className="space-y-1.5">
+                  {scenarios.map((sc) => {
+                    const active = sc.id === activeScenarioId;
+                    return (
+                      <div key={sc.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-2/60 px-3 py-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            switchScenario(sc.id);
+                            toast.success(`Switched to ${sc.name}`);
+                          }}
+                          className="text-left flex-1 min-w-0"
+                        >
+                          <div className="font-semibold truncate text-ink">
+                            {active ? "✓ " : ""}{sc.name}
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            {sc.data.features.length} map features · {sc.data.guilds.length} guilds
+                          </div>
+                        </button>
+                        {active ? (
+                          <Badge tone="forest">Active</Badge>
+                        ) : (
+                          <div className="flex items-center gap-1">
+                            <Button size="sm" variant="secondary" onClick={() => switchScenario(sc.id)}>Load</Button>
+                            <ConfirmButton onConfirm={() => { deleteScenario(sc.id); toast.success("Deleted scenario"); }}>
+                              <Trash className="h-3.5 w-3.5 text-muted" />
+                            </ConfirmButton>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* Export Master Plan PDF, Nursery CSV & Local Backup */}
+          <Card>
+            <CardHeader icon={<Database className="h-4 w-4" />} title="Master Plan PDF, Nursery CSV & Backup" subtitle="Export a print-ready permaculture report, alphabetical nursery order list, or JSON backup." />
             <div className="px-5 pb-5 flex flex-wrap gap-2">
-              <Button onClick={exportBackup}>
+              <Button
+                onClick={() => {
+                  exportPermacultureMasterPlanPdf(state, settings, allPlants);
+                  toast.success("Downloaded Permaculture Master Plan PDF");
+                }}
+              >
+                <FileText className="h-4 w-4" /> Master Plan PDF
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const n = exportNurseryOrderCsv(state, settings, allPlants);
+                  toast.success(`Exported ${n} species to Nursery CSV`);
+                }}
+              >
+                <FileSpreadsheet className="h-4 w-4" /> Nursery Order CSV
+              </Button>
+              <Button variant="secondary" onClick={exportBackup}>
                 <Download className="h-4 w-4" /> Export backup (.json)
               </Button>
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-surface px-4 h-10 text-sm font-medium hover:bg-surface-2">

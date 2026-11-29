@@ -47,17 +47,27 @@ export default function AnimalsPage() {
     return true;
   });
 
+  const [quickBreedTarget, setQuickBreedTarget] = React.useState<AnimalBreed | null>(null);
+  const [quickBreedCount, setQuickBreedCount] = React.useState("6");
+
   const quickAddBreed = (b: AnimalBreed) => {
-    const count = Number(prompt(`How many ${b.name} (head / hives / bins) to add to your farm?`, "6"));
-    if (!count) return;
+    setQuickBreedTarget(b);
+    setQuickBreedCount("6");
+  };
+
+  const confirmQuickAddBreed = () => {
+    if (!quickBreedTarget) return;
+    const count = Number(quickBreedCount);
+    if (!Number.isFinite(count) || count <= 0) return;
     add("animals", {
-      name: b.name,
-      species: b.species,
-      breed: b.name,
+      name: quickBreedTarget.name,
+      species: quickBreedTarget.species,
+      breed: quickBreedTarget.name,
       count,
-      notes: b.notes,
+      notes: quickBreedTarget.notes,
     });
-    toast.success(`Added ${count} × ${b.name}`);
+    toast.success(`Added ${count} × ${quickBreedTarget.name}`);
+    setQuickBreedTarget(null);
   };
 
   return (
@@ -200,6 +210,21 @@ export default function AnimalsPage() {
 
       <NewAnimalModal open={newOpen} onClose={() => setNewOpen(false)} onAdd={(x) => add("animals", x)} />
       <NewLogModal open={logOpen} onClose={() => setLogOpen(false)} animals={animals} onAdd={(x) => add("animalLogs", x)} />
+      <Modal
+        open={Boolean(quickBreedTarget)}
+        onClose={() => setQuickBreedTarget(null)}
+        title={quickBreedTarget ? `Add ${quickBreedTarget.emoji} ${quickBreedTarget.name}` : ""}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setQuickBreedTarget(null)}>Cancel</Button>
+            <Button onClick={confirmQuickAddBreed}>Add to Farm</Button>
+          </>
+        }
+      >
+        <Field label="How many (head / hives / bins)?">
+          <Input type="number" min={1} value={quickBreedCount} onChange={(e) => setQuickBreedCount(e.target.value)} autoFocus />
+        </Field>
+      </Modal>
     </div>
   );
 }

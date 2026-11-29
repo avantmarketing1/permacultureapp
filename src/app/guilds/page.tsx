@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Check, Plus, Sparkles, Trash, WandSparkles } from "lucide-react";
+import { Check, FileSpreadsheet, FileText, Plus, Sparkles, Sprout, Trash, WandSparkles } from "lucide-react";
 import { useAllPlants, useFarm, usePlantLookup } from "@/lib/store";
+import { exportNurseryOrderCsv, exportPermacultureMasterPlanPdf } from "@/lib/export";
 import { FUNCTIONS, LAYERS, type GuildMember, type PlantFunction } from "@/lib/types";
 import { cn, todayISO } from "@/lib/utils";
 import { Badge, Button, Card, CardHeader, ConfirmButton, EmptyState, FadeIn, Field, Input, Modal, PageHeader, Progress, Select, Textarea } from "@/components/ui";
@@ -13,19 +14,76 @@ const ESSENTIAL_FUNCTIONS: PlantFunction[] = [
 ];
 
 export default function GuildsPage() {
-  const guilds = useFarm((s) => s.guilds);
-  const settings = useFarm((s) => s.settings);
-  const add = useFarm((s) => s.add);
-  const update = useFarm((s) => s.update);
-  const remove = useFarm((s) => s.remove);
+  const store = useFarm();
+  const { guilds, features, settings, add, update, remove } = store;
   const plants = useAllPlants();
   const byId = usePlantLookup();
 
   const [selectedId, setSelectedId] = React.useState<string | null>(guilds[0]?.id ?? null);
   const selected = guilds.find((g) => g.id === selectedId) ?? guilds[0] ?? null;
   const [newOpen, setNewOpen] = React.useState(false);
+  const [plantOpen, setPlantOpen] = React.useState(false);
+  const [targetFeatureId, setTargetFeatureId] = React.useState("");
+  const [plantDate, setPlantDate] = React.useState(todayISO());
   const [name, setName] = React.useState("");
   const [center, setCenter] = React.useState("apple");
+
+  const plantGuildNow = () => {
+    if (!selected) return;
+    const feat = features.find((f) => f.id === targetFeatureId);
+    const locLabel = feat ? feat.name : selected.name;
+    const centerPlant = byId(selected.centerPlantId);
+
+    // 1. Link guild to target map feature if chosen
+    if (feat) {
+      update("features", feat.id, { guildId: selected.id });
+    }
+
+    // 2. Log center tree + every companion member as planned/sown plantings
+    const allMembers = [{ plantId: selected.centerPlantId, qty: 1 }, ...selected.members];
+    for (const m of allMembers) {
+      const p = byId(m.plantId);
+      add("plantings", {
+        plantId: m.plantId,
+        variety: p?.name ?? m.plantId,
+        featureId: feat?.id,
+        location: locLabel,
+        date: plantDate,
+        qty: Math.max(1, m.qty || 1),
+        status: "planned",
+        notes: `Planted as part of ${selected.name} guild`,
+      });
+    }
+
+    // 3. Auto-generate planting & spent-block mulching tasks
+    const waterDue = new Date(`${plantDate}T12:00:00`);
+    waterDue.setDate(waterDue.getDate() + 2);
+    add("tasks", {
+      title: `Plant & deep-water ${selected.name} (${allMembers.reduce((a, m) => a + (m.qty || 1), 0)} plants)`,
+      description: `Anchor: ${centerPlant?.name ?? selected.centerPlantId}. Location: ${locLabel}.`,
+      status: "todo",
+      priority: "high",
+      category: "planting",
+      due: plantDate,
+      recurrence: "none",
+      featureId: feat?.id,
+      createdAt: todayISO(),
+    });
+    add("tasks", {
+      title: `Mulch ${selected.name} with woodchips & spent mushroom blocks`,
+      description: `Top-dress fungal mulch 10 cm clear of tree collars around ${locLabel}.`,
+      status: "todo",
+      priority: "medium",
+      category: "soil",
+      due: waterDue.toISOString().slice(0, 10),
+      recurrence: "none",
+      featureId: feat?.id,
+      createdAt: todayISO(),
+    });
+
+    setPlantOpen(false);
+    toast.success(`Logged ${allMembers.length} species plantings + 2 setup tasks for ${selected.name}!`);
+  };
 
   const trees = plants.filter((p) => p.layer === "canopy" || p.layer === "sub-canopy");
 
@@ -107,9 +165,34 @@ export default function GuildsPage() {
         title="Guild Builder"
         subtitle="Design multi-layered plant communities where every species supports the centre tree — fixing nitrogen, mining minerals, attracting beneficials and suppressing weeds."
         actions={
-          <Button onClick={() => setNewOpen(true)}>
-            <Plus className="h-4 w-4" /> New guild
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {selected && (
+              <Button variant="secondary" onClick={() => setPlantOpen(true)}>
+                <Sprout className="h-4 w-4" /> Plant This Guild
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const n = exportNurseryOrderCsv(store, settings, plants);
+                toast.success(`Exported ${n} species to Nursery CSV`);
+              }}
+            >
+              <FileSpreadsheet className="h-4 w-4" /> Nursery CSV
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                exportPermacultureMasterPlanPdf(store, settings, plants);
+                toast.success("Downloaded Master Plan PDF");
+              }}
+            >
+              <FileText className="h-4 w-4" /> PDF Plan
+            </Button>
+            <Button onClick={() => setNewOpen(true)}>
+              <Plus className="h-4 w-4" /> New guild
+            </Button>
+          </div>
         }
       />
 
@@ -355,6 +438,38 @@ export default function GuildsPage() {
           <Field label="Guild name (optional)">
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={`e.g. Orchard ${byId(center)?.name} Guild`} />
           </Field>
+        </div>
+      </Modal>
+
+      <Modal
+        open={plantOpen}
+        onClose={() => setPlantOpen(false)}
+        title={`Plant Guild: ${selected?.name ?? ""}`}
+        description="Logs the anchor tree + every companion species into your plantings, links the guild to a map zone, and schedules watering & spent-block mulching tasks."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPlantOpen(false)}>Cancel</Button>
+            <Button onClick={plantGuildNow}><Sprout className="h-4 w-4" /> Log Plantings &amp; Tasks</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Target Map Zone / Food Forest (optional)">
+            <Select value={targetFeatureId} onChange={(e) => setTargetFeatureId(e.target.value)}>
+              <option value="">No map zone linked</option>
+              {features.map((f) => (
+                <option key={f.id} value={f.id}>{f.name} ({f.category})</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Target planting date">
+            <Input type="date" value={plantDate} onChange={(e) => setPlantDate(e.target.value)} />
+          </Field>
+          {selected && (
+            <div className="rounded-xl bg-bg-2 p-3 text-xs text-muted">
+              Will log <strong className="text-ink">{selected.members.length + 1} species</strong> ({selected.members.reduce((a, m) => a + (m.qty || 1), 1)} total stems) plus 2 setup tasks.
+            </div>
+          )}
         </div>
       </Modal>
     </div>
