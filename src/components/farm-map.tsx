@@ -1033,8 +1033,8 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Left tool palette */}
       <div className="absolute left-3 top-3 bottom-3 z-[500] flex w-76 max-w-[calc(100vw-24px)] flex-col gap-2 pointer-events-none">
-        <Card className="pointer-events-auto flex flex-col max-h-full overflow-hidden bg-surface/94 backdrop-blur-xl">
-          <div className="border-b border-border p-3.5 space-y-2">
+        <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin bg-surface/94 backdrop-blur-xl">
+          <div className="border-b border-border p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="font-display text-base font-semibold">Farm Designer</div>
               <div className="flex gap-1">
@@ -1236,7 +1236,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto scrollbar-thin p-2.5 space-y-3">
+          <div className="p-2.5 space-y-3">
             {groups.map((g) => (
               <div key={g}>
                 <div className="flex items-center justify-between px-1.5 pb-1">
