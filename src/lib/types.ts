@@ -112,6 +112,8 @@ export interface FarmSettings {
   lng: number;
   address: string;
   lotDp?: string;
+  /** Non-interactive NSW cadastre / property boundary rings in GeoJSON [lng, lat][] order */
+  boundaryRings?: number[][][];
   climate: Climate;
   areaHa: number;
   onboarded: boolean;
@@ -121,6 +123,7 @@ export interface FarmSettings {
 
 // ─── Map ──────────────────────────────────────────────────
 export type FeatureCategory =
+  | "property-boundary"
   | "zone-0"
   | "zone-1"
   | "zone-2"

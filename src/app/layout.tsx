@@ -6,6 +6,10 @@ import { AppShell } from "@/components/app-shell";
 export const metadata: Metadata = {
   title: "Canopy — Permaculture Farm Design & Management",
   description: "Plan zones, sectors & guilds, track harvests, livestock, water, soil and seasonal tasks in one place.",
+  icons: {
+    icon: [{ url: "/permaculture/app/icon.svg", type: "image/svg+xml" }],
+    shortcut: "/permaculture/app/icon.svg",
+  },
   appleWebApp: { capable: true, title: "Canopy", statusBarStyle: "default" },
 };
 

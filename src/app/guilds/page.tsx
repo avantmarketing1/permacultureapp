@@ -2,16 +2,46 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Check, FileSpreadsheet, FileText, Plus, Sparkles, Sprout, Trash, WandSparkles } from "lucide-react";
+import { Check, FileSpreadsheet, FileText, Plus, Search, Sparkles, Sprout, Trash, WandSparkles } from "lucide-react";
 import { useAllPlants, useFarm, usePlantLookup } from "@/lib/store";
 import { exportNurseryOrderCsv, exportPermacultureMasterPlanPdf } from "@/lib/export";
-import { FUNCTIONS, LAYERS, type GuildMember, type PlantFunction } from "@/lib/types";
+import { FUNCTIONS, LAYERS, type GuildMember, type Plant, type PlantFunction } from "@/lib/types";
 import { cn, todayISO } from "@/lib/utils";
 import { Badge, Button, Card, CardHeader, ConfirmButton, EmptyState, FadeIn, Field, Input, Modal, PageHeader, Progress, Select, Textarea } from "@/components/ui";
 
 const ESSENTIAL_FUNCTIONS: PlantFunction[] = [
   "food", "nitrogen-fixer", "dynamic-accumulator", "pollinator", "pest-repellent", "beneficial-insects", "mulch", "groundcover",
 ];
+
+const FUNC_META: Record<PlantFunction, { label: string; emoji: string }> = Object.fromEntries(
+  FUNCTIONS.map((f) => [f.id, { label: f.label, emoji: f.emoji }]),
+) as Record<PlantFunction, { label: string; emoji: string }>;
+
+function hasConflict(candidate: Plant, existing: Plant[]): boolean {
+  return existing.some((g) => g.antagonists.includes(candidate.id) || candidate.antagonists.includes(g.id));
+}
+
+function scoreCompanionCandidate(
+  candidate: Plant,
+  existing: Plant[],
+  missingFns: Set<PlantFunction>,
+  existingLayers: Set<string>,
+): { score: number; fillsFns: PlantFunction[]; fillsLayer: boolean; isCompanion: boolean } {
+  const fillsFns = candidate.functions.filter((fn) => missingFns.has(fn));
+  const fillsLayer = !existingLayers.has(candidate.layer);
+  const isCompanion = existing.some((g) => g.companions.includes(candidate.id) || candidate.companions.includes(g.id));
+  const isNonFixerTree =
+    candidate.layer === "canopy" ||
+    (candidate.layer === "sub-canopy" && !candidate.functions.includes("nitrogen-fixer"));
+
+  let score = fillsFns.length * 22;
+  if (fillsLayer) score += 8;
+  if (isCompanion) score += 10;
+  if (candidate.lifecycle === "perennial") score += 3;
+  score += Math.min(4, candidate.functions.length);
+  if (isNonFixerTree) score -= 18;
+  return { score, fillsFns, fillsLayer, isCompanion };
+}
 
 export default function GuildsPage() {
   const store = useFarm();
@@ -27,6 +57,8 @@ export default function GuildsPage() {
   const [plantDate, setPlantDate] = React.useState(todayISO());
   const [name, setName] = React.useState("");
   const [center, setCenter] = React.useState("apple");
+  const [roleFilter, setRoleFilter] = React.useState<PlantFunction | "all">("all");
+  const [compSearch, setCompSearch] = React.useState("");
 
   const plantGuildNow = () => {
     if (!selected) return;
@@ -91,18 +123,31 @@ export default function GuildsPage() {
     const c = byId(center) ?? trees[0];
     const members: GuildMember[] = [];
     if (autoFill && c) {
-      for (const comp of c.companions.slice(0, 6)) {
-        if (byId(comp)) members.push({ plantId: comp, qty: 3 });
+      const chosen: Plant[] = [c];
+      const coveredFns = new Set<PlantFunction>(c.functions);
+      const coveredLayers = new Set<string>([c.layer]);
+      const pool = plants.filter(
+        (p) => p.id !== c.id && p.climates.includes(settings.climate) && p.layer !== "canopy",
+      );
+
+      // Greedily pick best conflict-free companions until all 8 essential functions are covered (up to 7 species)
+      while (members.length < 7) {
+        const missing = new Set(ESSENTIAL_FUNCTIONS.filter((fn) => !coveredFns.has(fn)));
+        if (missing.size === 0 && members.length >= 5) break;
+        const nextBest = pool
+          .filter((p) => !chosen.some((x) => x.id === p.id) && !hasConflict(p, chosen))
+          .map((p) => ({ plant: p, ...scoreCompanionCandidate(p, chosen, missing, coveredLayers) }))
+          .filter((x) => (missing.size > 0 ? x.fillsFns.length > 0 : x.isCompanion || x.fillsLayer))
+          .sort((a, b) => b.score - a.score)[0];
+        if (!nextBest) break;
+        chosen.push(nextBest.plant);
+        nextBest.plant.functions.forEach((fn) => coveredFns.add(fn));
+        coveredLayers.add(nextBest.plant.layer);
+        members.push({
+          plantId: nextBest.plant.id,
+          qty: nextBest.plant.layer === "shrub" || nextBest.plant.layer === "sub-canopy" ? 2 : 4,
+        });
       }
-      // Ensure core support roles exist
-      const ensure = (fn: PlantFunction, fallback: string, qty = 3) => {
-        const has = members.some((m) => byId(m.plantId)?.functions.includes(fn));
-        if (!has && byId(fallback) && fallback !== c.id) members.push({ plantId: fallback, qty });
-      };
-      ensure("dynamic-accumulator", "comfrey", 4);
-      ensure("nitrogen-fixer", settings.climate === "tropical" || settings.climate === "subtropical" ? "pigeon-pea" : "white-clover", 3);
-      ensure("pest-repellent", "nasturtium", 5);
-      ensure("pollinator", "borage", 3);
     }
     const g = add("guilds", {
       name: name.trim() || `${c.name} Guild`,
@@ -139,9 +184,99 @@ export default function GuildsPage() {
       }
     }
     const covered = ESSENTIAL_FUNCTIONS.filter((f) => functions.has(f));
+    const missingFunctions = ESSENTIAL_FUNCTIONS.filter((f) => !functions.has(f));
     const score = Math.max(0, Math.min(100, Math.round((covered.length / ESSENTIAL_FUNCTIONS.length) * 70 + Math.min(30, layers.size * 6) - conflicts.length * 15)));
-    return { centerPlant, allPlants, functions, layers, conflicts, synergies, covered, score };
+    return { centerPlant, allPlants, functions, layers, conflicts, synergies, covered, missingFunctions, score };
   }, [selected, byId]);
+
+  const recommendations = React.useMemo(() => {
+    if (!selected || !analysis) return [];
+    const existingIds = new Set([selected.centerPlantId, ...selected.members.map((m) => m.plantId)]);
+    const missingSet = new Set<PlantFunction>(analysis.missingFunctions);
+    const q = compSearch.trim().toLowerCase();
+
+    const eligible = plants.filter((p) => {
+      if (existingIds.has(p.id)) return false;
+      if (!p.climates.includes(settings.climate)) return false;
+      if (hasConflict(p, analysis.allPlants)) return false;
+      if (!q && p.layer === "canopy") return false;
+      if (roleFilter !== "all" && !p.functions.includes(roleFilter)) return false;
+      if (q) {
+        const hay = `${p.name} ${p.latin} ${p.layer} ${p.functions.join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const scored = eligible
+      .map((plant) => ({
+        plant,
+        ...scoreCompanionCandidate(plant, analysis.allPlants, missingSet, analysis.layers),
+      }))
+      .sort((a, b) => b.score - a.score || a.plant.name.localeCompare(b.plant.name));
+
+    // When showing default recommendations, guarantee at least one top pick for every missing essential role
+    if (roleFilter === "all" && !q && analysis.missingFunctions.length > 0) {
+      const picked: typeof scored = [];
+      const pickedIds = new Set<string>();
+      for (const fn of analysis.missingFunctions) {
+        const match = scored.find((c) => c.plant.functions.includes(fn) && !pickedIds.has(c.plant.id));
+        if (match) {
+          picked.push(match);
+          pickedIds.add(match.plant.id);
+        }
+      }
+      for (const item of scored) {
+        if (picked.length >= 16) break;
+        if (!pickedIds.has(item.plant.id)) {
+          picked.push(item);
+          pickedIds.add(item.plant.id);
+        }
+      }
+      return picked.slice(0, 16);
+    }
+
+    return scored.slice(0, 16);
+  }, [selected, analysis, plants, settings.climate, roleFilter, compSearch]);
+
+  const autoFillMissingRoles = () => {
+    if (!selected || !analysis) return;
+    if (analysis.missingFunctions.length === 0) {
+      toast.info("All 8 essential ecological functions are already covered!");
+      return;
+    }
+    const chosen = [...analysis.allPlants];
+    const coveredFns = new Set<PlantFunction>(analysis.functions);
+    const coveredLayers = new Set<string>(analysis.layers);
+    const addedMembers: GuildMember[] = [];
+    const pool = plants.filter((p) => p.climates.includes(settings.climate) && p.layer !== "canopy");
+
+    while (true) {
+      const missing = new Set(ESSENTIAL_FUNCTIONS.filter((fn) => !coveredFns.has(fn)));
+      if (missing.size === 0) break;
+      const best = pool
+        .filter((p) => !chosen.some((x) => x.id === p.id) && !hasConflict(p, chosen))
+        .map((p) => ({ plant: p, ...scoreCompanionCandidate(p, chosen, missing, coveredLayers) }))
+        .filter((x) => x.fillsFns.length > 0)
+        .sort((a, b) => b.score - a.score)[0];
+      if (!best) break;
+      chosen.push(best.plant);
+      best.plant.functions.forEach((fn) => coveredFns.add(fn));
+      coveredLayers.add(best.plant.layer);
+      addedMembers.push({
+        plantId: best.plant.id,
+        qty: best.plant.layer === "shrub" || best.plant.layer === "sub-canopy" ? 2 : 3,
+      });
+    }
+
+    if (addedMembers.length === 0) {
+      toast.info("No additional conflict-free species found for this climate.");
+      return;
+    }
+    update("guilds", selected.id, { members: [...selected.members, ...addedMembers] });
+    const names = addedMembers.map((m) => byId(m.plantId)?.name ?? m.plantId).join(", ");
+    toast.success(`Added ${addedMembers.length} species to cover missing roles: ${names}`);
+  };
 
   const addMember = (plantId: string) => {
     if (!selected) return;
@@ -382,34 +517,105 @@ export default function GuildsPage() {
               <CardHeader
                 icon={<WandSparkles className="h-4 w-4" />}
                 title="Add companion species"
-                subtitle="Recommended for your climate and missing guild roles"
+                subtitle={
+                  analysis.missingFunctions.length > 0
+                    ? `${analysis.missingFunctions.length} ecological role${analysis.missingFunctions.length === 1 ? "" : "s"} still needed for ${settings.climate} climate — conflict-free matches prioritised`
+                    : `All 8 ecological roles covered! Showing compatible companions & empty-layer fillers for ${settings.climate} climate`
+                }
+                action={
+                  analysis.missingFunctions.length > 0 ? (
+                    <Button size="sm" onClick={autoFillMissingRoles}>
+                      <Sparkles className="h-3.5 w-3.5" /> Auto-fill missing roles
+                    </Button>
+                  ) : undefined
+                }
               />
-              <div className="px-5 pb-5 grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {plants
-                  .filter((p) => p.id !== selected.centerPlantId && p.climates.includes(settings.climate))
-                  .sort((a, b) => {
-                    const aComp = analysis.centerPlant?.companions.includes(a.id) ? -2 : 0;
-                    const bComp = analysis.centerPlant?.companions.includes(b.id) ? -2 : 0;
-                    return aComp - bComp;
-                  })
-                  .slice(0, 16)
-                  .map((p) => {
-                    const isComp = analysis.centerPlant?.companions.includes(p.id);
+              <div className="px-5 pb-5 space-y-3">
+                {/* Role filter pills + quick search */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRoleFilter("all")}
+                    className={cn(
+                      "rounded-full border px-2.5 py-1 text-[11px] font-medium transition",
+                      roleFilter === "all"
+                        ? "border-forest bg-forest text-white dark:text-[#0d130f]"
+                        : "border-border bg-surface-2 text-muted hover:text-ink",
+                    )}
+                  >
+                    Best gap fillers
+                  </button>
+                  {ESSENTIAL_FUNCTIONS.map((fn) => {
+                    const meta = FUNC_META[fn];
+                    const covered = analysis.functions.has(fn);
+                    const active = roleFilter === fn;
                     return (
                       <button
-                        key={p.id}
-                        onClick={() => addMember(p.id)}
-                        className="flex items-center gap-2 rounded-xl border border-border bg-surface-2/60 p-2.5 text-left text-xs transition hover:border-forest/40"
+                        key={fn}
+                        type="button"
+                        onClick={() => setRoleFilter(active ? "all" : fn)}
+                        className={cn(
+                          "rounded-full border px-2.5 py-1 text-[11px] font-medium transition inline-flex items-center gap-1",
+                          active
+                            ? "border-forest bg-forest text-white dark:text-[#0d130f]"
+                            : covered
+                              ? "border-border/70 bg-bg-2/60 text-muted hover:text-ink"
+                              : "border-sun/50 bg-sun/12 text-ink hover:border-forest",
+                        )}
                       >
-                        <span className="text-xl">{p.emoji}</span>
-                        <div className="min-w-0 flex-1">
-                          <div className="font-semibold truncate">{p.name}</div>
-                          <div className="text-[10px] text-muted truncate">{isComp ? "💚 Companion" : p.functions[0]}</div>
-                        </div>
-                        <Plus className="h-3.5 w-3.5 text-forest shrink-0" />
+                        <span>{covered ? "✓" : "○"}</span>
+                        <span>{meta.emoji} {meta.label}</span>
                       </button>
                     );
                   })}
+                </div>
+
+                <div className="relative max-w-xs">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted" />
+                  <input
+                    value={compSearch}
+                    onChange={(e) => setCompSearch(e.target.value)}
+                    placeholder="Search species, layer or role…"
+                    className="h-8 w-full rounded-xl border border-border bg-surface pl-8 pr-3 text-xs text-ink placeholder:text-muted focus:border-forest focus:outline-none"
+                  />
+                </div>
+
+                {recommendations.length === 0 ? (
+                  <p className="rounded-xl bg-bg-2/60 px-3 py-4 text-center text-xs text-muted">
+                    No matching conflict-free species found for this filter in a {settings.climate} climate.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {recommendations.map(({ plant: p, fillsFns, fillsLayer, isCompanion }) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => addMember(p.id)}
+                        className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-2/60 p-2.5 text-left text-xs transition hover:border-forest/50 hover:bg-forest/5"
+                      >
+                        <span className="text-xl leading-none mt-0.5">{p.emoji}</span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold truncate">{p.name}</span>
+                            <span className="shrink-0 rounded bg-bg-2 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-muted">
+                              {p.layer}
+                            </span>
+                          </div>
+                          {fillsFns.length > 0 ? (
+                            <div className="text-[10px] font-medium text-forest leading-snug">
+                              Fills: {fillsFns.slice(0, 3).map((fn) => FUNC_META[fn]?.label ?? fn).join(" · ")}
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-muted truncate">
+                              {isCompanion ? "💚 Known companion" : fillsLayer ? `Fills ${p.layer} layer` : p.functions.slice(0, 2).map((fn) => FUNC_META[fn]?.label ?? fn).join(" · ")}
+                            </div>
+                          )}
+                        </div>
+                        <Plus className="h-3.5 w-3.5 text-forest shrink-0 mt-1" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </Card>
           </FadeIn>

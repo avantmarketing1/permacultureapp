@@ -10,7 +10,7 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/permaculture/app",
     scope: "/permaculture/app/",
     display: "standalone",
-    background_color: "#f4f1e8",
+    background_color: "#0d130f",
     theme_color: "#24503a",
     icons: [{ src: "/permaculture/app/icon.svg", sizes: "any", type: "image/svg+xml" }],
   };

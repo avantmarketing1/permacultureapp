@@ -11,8 +11,8 @@ const NSW_HYDRO_URL =
  */
 export async function onRequestSpatialLot(ctx: PagesContext): Promise<Response> {
   const url = new URL(ctx.request.url);
-  let lot = (url.searchParams.get("lot") || "").trim().toUpperCase();
-  let sec = (url.searchParams.get("sec") || "").trim().toUpperCase();
+  let lot = (url.searchParams.get("lot") || "").trim().toUpperCase().replace(/^LOT\s+/i, "");
+  let sec = (url.searchParams.get("sec") || "").trim().toUpperCase().replace(/^SEC(?:TION)?\s+/i, "");
   let plan = (url.searchParams.get("dp") || url.searchParams.get("plan") || "").trim().toUpperCase();
 
   const q = (url.searchParams.get("q") || "").trim().toUpperCase();
@@ -22,6 +22,12 @@ export async function onRequestSpatialLot(ctx: PagesContext): Promise<Response> 
       lot = m[1].toUpperCase();
       sec = (m[2] || "").toUpperCase();
       plan = `${m[3].toUpperCase()}${m[4]}`;
+    } else {
+      const m2 = q.match(/^([A-Z0-9]+)\s*\/\s*(\d+)$/);
+      if (m2) {
+        lot = m2[1].toUpperCase();
+        plan = `DP${m2[2]}`;
+      }
     }
   }
 

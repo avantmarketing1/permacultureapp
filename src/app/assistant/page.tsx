@@ -8,6 +8,7 @@ import { canSowNow } from "@/lib/seasons";
 import { runAdvisor } from "@/lib/advisor";
 import { compressImage, nowISO } from "@/lib/utils";
 import { Badge, Button, Card, Input, PageHeader } from "@/components/ui";
+import { MarkdownContent } from "@/components/markdown";
 
 const PROMPTS = [
   "What should I sow this month for my climate?",
@@ -108,12 +109,12 @@ export default function AssistantPage() {
 
           {ordered.map((m) => (
             <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-2xl rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${m.role === "user" ? "bg-forest text-white dark:text-[#0d130f]" : "border border-border bg-surface-2 text-ink"}`}>
+              <div className={`max-w-2xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${m.role === "user" ? "bg-forest text-white dark:text-[#0d130f] whitespace-pre-wrap" : "border border-border bg-surface-2 text-ink"}`}>
                 {m.image && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={m.image} alt="" className="mb-2 max-h-48 rounded-xl" />
                 )}
-                {m.text}
+                {m.role === "model" ? <MarkdownContent text={m.text} /> : m.text}
               </div>
             </div>
           ))}

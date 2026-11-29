@@ -87,24 +87,49 @@ export function sunInfo(lat: number, lng: number, date = new Date()) {
   return { sunrise, sunset, solarNoon, dayLength };
 }
 
-/** Sunrise/sunset azimuths (deg from north, clockwise) at solstices — used for sun sectors. */
+/**
+ * Sunrise/sunset compass azimuths (degrees clockwise from True North: 0=N, 90=E, 180=S, 270=W)
+ * and solar-noon altitudes (degrees) at the June & December solstices.
+ * Note: suncalc@2.x returns azimuth in degrees clockwise from True North and altitude in degrees.
+ */
 export function solsticeAzimuths(lat: number, lng: number) {
   const year = new Date().getFullYear();
-  const dates = { june: new Date(year, 5, 21), december: new Date(year, 11, 21) };
+  // Anchor each solstice at approximate local solar noon (UTC) so date boundaries never shift
+  const solarNoonUtcHour = Math.round(12 - lng / 15);
+  const june = new Date(Date.UTC(year, 5, 21, solarNoonUtcHour, 0, 0));
+  const december = new Date(Date.UTC(year, 11, 21, solarNoonUtcHour, 0, 0));
+
   const az = (d: Date, which: "sunrise" | "sunset") => {
     const t = SunCalc.getTimes(d, lat, lng)[which] ?? d;
-    const pos = SunCalc.getPosition(new Date(t.getTime() + (which === "sunrise" ? 5 : -5) * 60000), lat, lng);
-    return ((pos.azimuth * 180) / Math.PI + 180 + 360) % 360;
+    const pos = SunCalc.getPosition(t, lat, lng);
+    return ((pos.azimuth % 360) + 360) % 360;
   };
-  const noonAlt = (d: Date) => {
+  const noonInfo = (d: Date) => {
     const t = SunCalc.getTimes(d, lat, lng).solarNoon ?? d;
-    return (SunCalc.getPosition(t, lat, lng).altitude * 180) / Math.PI;
+    const pos = SunCalc.getPosition(t, lat, lng);
+    return {
+      altitude: Math.round(pos.altitude * 10) / 10,
+      azimuth: ((pos.azimuth % 360) + 360) % 360,
+    };
   };
-  const summer = isSouthern(lat) ? dates.december : dates.june;
-  const winter = isSouthern(lat) ? dates.june : dates.december;
+
+  const summer = isSouthern(lat) ? december : june;
+  const winter = isSouthern(lat) ? june : december;
+  const sumNoon = noonInfo(summer);
+  const winNoon = noonInfo(winter);
   return {
-    summer: { rise: az(summer, "sunrise"), set: az(summer, "sunset"), noonAltitude: noonAlt(summer) },
-    winter: { rise: az(winter, "sunrise"), set: az(winter, "sunset"), noonAltitude: noonAlt(winter) },
+    summer: {
+      rise: az(summer, "sunrise"),
+      set: az(summer, "sunset"),
+      noonAltitude: sumNoon.altitude,
+      noonAzimuth: sumNoon.azimuth,
+    },
+    winter: {
+      rise: az(winter, "sunrise"),
+      set: az(winter, "sunset"),
+      noonAltitude: winNoon.altitude,
+      noonAzimuth: winNoon.azimuth,
+    },
   };
 }
 

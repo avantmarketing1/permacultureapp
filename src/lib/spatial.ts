@@ -40,8 +40,18 @@ export interface LineElevationProfile {
 
 const API_BASE = "/permaculture/app/api";
 
-export async function lookupNswLotDp(query: string): Promise<SpatialLotResult> {
-  const res = await fetch(`${API_BASE}/spatial/lot?q=${encodeURIComponent(query.trim())}`);
+export async function lookupNswLotDp(
+  input: string | { lot: string; dp: string; sec?: string },
+): Promise<SpatialLotResult> {
+  const params = new URLSearchParams();
+  if (typeof input === "string") {
+    params.set("q", input.trim());
+  } else {
+    if (input.lot.trim()) params.set("lot", input.lot.trim());
+    if (input.dp.trim()) params.set("dp", input.dp.trim());
+    if (input.sec?.trim()) params.set("sec", input.sec.trim());
+  }
+  const res = await fetch(`${API_BASE}/spatial/lot?${params.toString()}`);
   const data = (await res.json().catch(() => ({}))) as SpatialLotResult;
   if (!res.ok || !data.ok) {
     throw new Error(data.error || "Could not locate that NSW Lot/DP parcel.");
