@@ -23,6 +23,8 @@ export interface SharedPropertyRecord {
   lng: number;
   areaHa?: number;
   boundaryRings?: number[][][];
+  creeks?: Array<{ name: string; perenniality: string; coordinates: number[][] }>;
+  zones?: Array<{ name: string; category: string; coordinates: number[][]; notes: string }>;
 }
 
 export interface LineElevationProfile {

@@ -359,29 +359,100 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   };
 
   const importSharedProperty = (prop: SharedPropertyRecord) => {
-    skipNextCenterSyncRef.current = true;
-    const normalizedRings = prop.boundaryRings?.length
+    const sourceTag = prop.source === "grazing" ? "Synced from Grazing & LPA OS" : "Synced from Rainforest Regen";
+    const sourceLabel = prop.source === "grazing" ? "Grazing OS" : "Rainforest Regen";
+
+    // Remove previously synced polygons/creeks from the same source so re-importing stays clean
+    for (const existing of features) {
+      if (existing.notes?.startsWith(sourceTag)) {
+        remove("features", existing.id);
+      }
+    }
+
+    const incomingBoundaryRings = prop.boundaryRings?.length
       ? prop.boundaryRings.map((ring) =>
           ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring : [...ring, ring[0]],
         )
-      : settings.boundaryRings;
+      : undefined;
+
+    // Add all paddocks / regen zones as editable map polygons
+    let zoneCount = 0;
+    const fitRings: number[][][] = [...(incomingBoundaryRings ?? [])];
+    for (const z of prop.zones ?? []) {
+      if (!z.coordinates || z.coordinates.length < 4) continue;
+      const cat = (z.category in CAT_MAP ? z.category : prop.source === "grazing" ? "paddock" : "zone-5") as FeatureCategory;
+      add("features", {
+        name: z.name,
+        category: cat,
+        geometry: { type: "Polygon", coordinates: [z.coordinates] },
+        notes: z.notes || sourceTag,
+        createdAt: new Date().toISOString(),
+      });
+      fitRings.push(z.coordinates);
+      zoneCount++;
+    }
+
+    // Add any mapped creeks from the shared property if not already present
+    let creekCount = 0;
+    const hasExistingCreeks = features.some(
+      (f) => f.category === "sector-water" && f.notes?.startsWith("NSW Hydrography ("),
+    );
+    if (!hasExistingCreeks) {
+      for (const c of (prop.creeks ?? []).slice(0, 15)) {
+        if (!c.coordinates || c.coordinates.length < 2) continue;
+        add("features", {
+          name: c.name,
+          category: "sector-water",
+          geometry: { type: "LineString", coordinates: c.coordinates },
+          notes: `${sourceTag} (${c.perenniality})`,
+          createdAt: new Date().toISOString(),
+        });
+        creekCount++;
+      }
+    }
+
+    // Compute boundary area if boundary rings were imported
+    let computedBoundaryHa: number | undefined;
+    if (incomingBoundaryRings?.length) {
+      let m2 = 0;
+      for (const r of incomingBoundaryRings) {
+        m2 += geometryMeasure({ type: "Polygon", coordinates: [r] }).areaM2 ?? 0;
+      }
+      if (m2 > 0) computedBoundaryHa = Math.round((m2 / 10_000) * 100) / 100;
+    }
+
+    skipNextCenterSyncRef.current = true;
     setShowBoundary(true);
+    setHiddenGroups((h) => ({ ...h, Zones: false, Growing: false, Structures: false, Sectors: false }));
     updateSettings({
       lat: prop.lat,
       lng: prop.lng,
       name: settings.name === "My Farm" ? prop.name : settings.name,
       address: prop.address || settings.address,
       lotDp: prop.lotDp || settings.lotDp,
-      boundaryRings: normalizedRings,
-      areaHa: prop.areaHa ?? settings.areaHa,
+      boundaryRings: incomingBoundaryRings ?? settings.boundaryRings,
+      areaHa: computedBoundaryHa ?? prop.areaHa ?? settings.areaHa,
       climate: guessClimate(prop.lat),
     });
-    if (normalizedRings?.length) {
-      fitRingsOnMap(normalizedRings, [prop.lat, prop.lng]);
+
+    if (fitRings.length > 0) {
+      fitRingsOnMap(fitRings, [prop.lat, prop.lng]);
+    } else if (settings.boundaryRings?.length) {
+      fitRingsOnMap(settings.boundaryRings, [prop.lat, prop.lng]);
     } else {
       mapRef.current?.flyTo([prop.lat, prop.lng], 16, { duration: 0.8 });
     }
-    toast.success(`Imported ${prop.name} from ${prop.source === "grazing" ? "Grazing OS" : "Rainforest Regen"}`);
+
+    const parts: string[] = [];
+    if (incomingBoundaryRings?.length) parts.push("property boundary");
+    if (zoneCount) parts.push(`${zoneCount} ${prop.source === "grazing" ? "paddock" : "regen zone"}${zoneCount === 1 ? "" : "s"}`);
+    if (creekCount) parts.push(`${creekCount} creek${creekCount === 1 ? "" : "s"}`);
+
+    if (parts.length > 0) {
+      toast.success(`Imported ${prop.name} (${sourceLabel}): ${parts.join(", ")}`);
+    } else {
+      toast.info(`Centered on ${prop.name} (${sourceLabel}) — no drawn zones or boundary saved in ${sourceLabel} yet.`);
+    }
   };
 
   const dropPinAtGps = () => {
@@ -999,16 +1070,26 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
               )}
               {sharedProps.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-0.5">
-                  {sharedProps.slice(0, 2).map((sp, i) => (
-                    <button
-                      key={`${sp.source}-${i}`}
-                      type="button"
-                      onClick={() => importSharedProperty(sp)}
-                      className="rounded-md border border-forest/30 bg-forest/10 px-2 py-0.5 text-[10px] font-medium text-forest hover:bg-forest/20"
-                    >
-                      ↙ Import {sp.name} ({sp.source === "grazing" ? "Grazing" : "Regen"})
-                    </button>
-                  ))}
+                  {sharedProps.slice(0, 4).map((sp, i) => {
+                    const zCount = sp.zones?.length ?? 0;
+                    const countLabel = zCount
+                      ? ` · ${zCount} ${sp.source === "grazing" ? "paddock" : "zone"}${zCount === 1 ? "" : "s"}`
+                      : sp.boundaryRings?.length
+                        ? " · boundary"
+                        : "";
+                    return (
+                      <button
+                        key={`${sp.source}-${i}`}
+                        type="button"
+                        onClick={() => importSharedProperty(sp)}
+                        className="rounded-md border border-forest/30 bg-forest/10 px-2 py-0.5 text-[10px] font-medium text-forest hover:bg-forest/20"
+                        title={`Import zones, boundary & creeks from ${sp.name}`}
+                      >
+                        ↙ Import {sp.name} ({sp.source === "grazing" ? "Grazing" : "Regen"}
+                        {countLabel})
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
