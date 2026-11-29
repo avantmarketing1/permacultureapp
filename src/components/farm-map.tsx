@@ -176,7 +176,21 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   const [selectedId, setSelectedId] = React.useState<string | null>(initialFeatureId ?? null);
   const [hiddenGroups, setHiddenGroups] = React.useState<Record<string, boolean>>({});
   const [showBoundary, setShowBoundary] = React.useState(true);
-  const [showSunArc, setShowSunArc] = React.useState(true);
+  const [showSunArc, setShowSunArc] = React.useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("canopy:showSunArc") === "1";
+    } catch {
+      return false;
+    }
+  });
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem("canopy:showSunArc", showSunArc ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [showSunArc]);
   const [showCanopies, setShowCanopies] = React.useState(true);
   const [canopyYear, setCanopyYear] = React.useState<number>(10);
   const [drawing, setDrawing] = React.useState(false);
