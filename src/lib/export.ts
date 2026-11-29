@@ -3,7 +3,16 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { Collections, FarmSettings, MapFeature, Plant } from "./types";
+import type { MapSnapshotResult } from "./map-snapshot";
 import { downloadFile, fmtDate, fmtNumber } from "./utils";
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "").trim();
+  const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+  const n = parseInt(full, 16);
+  if (Number.isNaN(n)) return [47, 122, 68];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 
 function featureMeasure(g: GeoJSON.Geometry): { areaM2?: number; lengthM?: number } {
   const R = 6378137;
@@ -124,6 +133,7 @@ export function exportPermacultureMasterPlanPdf(
   state: Collections,
   settings: FarmSettings,
   allPlants: Plant[],
+  mapSnapshot?: MapSnapshotResult,
 ) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const byId = new Map(allPlants.map((p) => [p.id, p]));
@@ -181,6 +191,97 @@ export function exportPermacultureMasterPlanPdf(
     margin: { left: 14, right: 14 },
   });
   y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 20) + 8;
+
+  // 1b. Live Farm Map Snapshot & Dynamic Legend (when exported from Farm Designer)
+  if (mapSnapshot) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(...forest);
+    doc.text(`Site Map Plan (${mapSnapshot.basemapLabel})`, 14, y);
+    y += 3.5;
+
+    const imgW = 182;
+    const imgH = Math.min(116, imgW / Math.max(1, mapSnapshot.aspectRatio));
+    doc.setDrawColor(195, 202, 195);
+    doc.setLineWidth(0.35);
+    doc.addImage(mapSnapshot.dataUrl, "JPEG", 14, y, imgW, imgH, undefined, "FAST");
+    doc.rect(14, y, imgW, imgH, "S");
+    y += imgH + 5;
+
+    // Styled Legend Box directly below the map
+    if (mapSnapshot.legend.length > 0) {
+      const cols = 3;
+      const colW = (imgW - 8) / cols;
+      const rowH = 6.2;
+      const rowsNeeded = Math.ceil(mapSnapshot.legend.length / cols);
+      const boxH = 9 + rowsNeeded * rowH + 3;
+
+      if (y + boxH > 282) {
+        doc.addPage();
+        y = 18;
+      }
+
+      doc.setFillColor(248, 246, 240);
+      doc.setDrawColor(215, 210, 198);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(14, y, imgW, boxH, 2.5, 2.5, "FD");
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(...forest);
+      doc.text("MAP LEGEND", 18, y + 5.8);
+
+      const startY = y + 10.5;
+      mapSnapshot.legend.forEach((item, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const ix = 18 + col * colW;
+        const iy = startY + row * rowH;
+        const [r, g, b] = hexToRgb(item.color);
+
+        if (item.kind === "polygon") {
+          // Light tinted fill + solid border swatch
+          const alpha = item.fillOpacity ?? 0.25;
+          const fr = Math.round(255 * (1 - alpha) + r * alpha);
+          const fg = Math.round(255 * (1 - alpha) + g * alpha);
+          const fb = Math.round(255 * (1 - alpha) + b * alpha);
+          doc.setFillColor(fr, fg, fb);
+          doc.setDrawColor(r, g, b);
+          doc.setLineWidth(0.45);
+          doc.rect(ix, iy - 2.6, 5.2, 3.6, "FD");
+        } else if (item.kind === "dashed-line") {
+          doc.setDrawColor(r, g, b);
+          doc.setLineWidth(0.8);
+          doc.line(ix, iy - 0.8, ix + 1.8, iy - 0.8);
+          doc.line(ix + 2.8, iy - 0.8, ix + 5.2, iy - 0.8);
+        } else if (item.kind === "line") {
+          doc.setDrawColor(r, g, b);
+          doc.setLineWidth(0.85);
+          doc.line(ix, iy - 0.8, ix + 5.2, iy - 0.8);
+        } else {
+          doc.setFillColor(r, g, b);
+          doc.setDrawColor(255, 255, 255);
+          doc.setLineWidth(0.35);
+          doc.circle(ix + 2.6, iy - 0.8, 1.8, "FD");
+        }
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.8);
+        doc.setTextColor(40, 42, 38);
+        const rawLabel = item.count && item.count > 1 ? `${item.label} (${item.count})` : item.label;
+        const clipped = rawLabel.length > 34 ? `${rawLabel.slice(0, 33)}…` : rawLabel;
+        doc.text(clipped, ix + 7, iy);
+      });
+
+      y += boxH + 8;
+    }
+
+    // Start detailed schedules cleanly on page 2 when room is tight
+    if (y > 225 && (state.features.length > 0 || state.guilds.length > 0 || nurseryRows.length > 0)) {
+      doc.addPage();
+      y = 18;
+    }
+  }
 
   // 2. Mapped Zones, Water & Elements
   if (state.features.length > 0) {

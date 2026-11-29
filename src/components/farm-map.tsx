@@ -22,6 +22,7 @@ import {
   type SharedPropertyRecord,
 } from "@/lib/spatial";
 import { exportNurseryOrderCsv, exportPermacultureMasterPlanPdf } from "@/lib/export";
+import { captureFarmMapSnapshot } from "@/lib/map-snapshot";
 import { cn, downloadFile, fmtNumber, uid } from "@/lib/utils";
 import { Badge, Button, Card, ConfirmButton, Field, Input, Select, Textarea } from "./ui";
 
@@ -199,6 +200,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   const [drawVertexCount, setDrawVertexCount] = React.useState(0);
   const [editingShapes, setEditingShapes] = React.useState(false);
   const [designerOpen, setDesignerOpen] = React.useState(false);
+  const [pdfExporting, setPdfExporting] = React.useState(false);
 
   // Open Farm Designer automatically on desktop, keep collapsed on mobile so the full map is visible
   React.useEffect(() => {
@@ -1122,6 +1124,39 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     });
   };
 
+  const exportMapPdf = async () => {
+    if (pdfExporting) return;
+    setPdfExporting(true);
+    try {
+      const map = mapRef.current;
+      let snapshot;
+      if (map) {
+        const activeOverlays = sharedProps.filter((sp) => Boolean(activeSharedKeys[sharedOverlayKey(sp)]));
+        snapshot = await captureFarmMapSnapshot({
+          map,
+          basemap,
+          settings,
+          features,
+          guilds,
+          byId,
+          hiddenGroups,
+          showBoundary,
+          showSunArc,
+          showCanopies,
+          canopyYear,
+          activeOverlays,
+          categories: CAT_MAP,
+        });
+      }
+      exportPermacultureMasterPlanPdf(store, settings, allPlants, snapshot);
+      toast.success("Downloaded Permaculture Master Plan PDF with map & legend");
+    } catch (err) {
+      toast.error((err as Error).message || "Could not export map PDF");
+    } finally {
+      setPdfExporting(false);
+    }
+  };
+
   const groups = ["Zones", "Growing", "Water", "Structures", "Sectors"] as const;
   const measure = selected ? geometryMeasure(selected.geometry) : {};
   const isWedgeSector = selected ? WEDGE_SECTOR_CATS.has(selected.category) : false;
@@ -1463,14 +1498,12 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
               <Crosshair className="h-3.5 w-3.5" />
             </button>
             <button
-              onClick={() => {
-                exportPermacultureMasterPlanPdf(store, settings, allPlants);
-                toast.success("Downloaded Permaculture Master Plan PDF");
-              }}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink"
-              title="Export Permaculture Master Plan PDF"
+              onClick={exportMapPdf}
+              disabled={pdfExporting}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:text-ink disabled:opacity-50"
+              title="Export Permaculture Master Plan PDF with current map & legend"
             >
-              <FileText className="h-3.5 w-3.5" /> PDF
+              {pdfExporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />} PDF
             </button>
             <button
               onClick={() => {
