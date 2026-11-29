@@ -1232,7 +1232,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Compact floating quick-bar when Farm Designer is collapsed (default on mobile phones) */}
       {!designerOpen && !drawing && (
-        <div className="absolute left-2.5 top-2.5 right-2.5 sm:right-auto z-[500] flex flex-wrap items-center gap-1.5 pointer-events-none">
+        <div className="absolute left-2.5 top-2.5 right-2.5 sm:right-auto z-[1050] flex flex-wrap items-center gap-1.5 pointer-events-none">
           <button
             type="button"
             onClick={() => {
@@ -1278,7 +1278,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Farm Designer panel — collapsible bottom sheet on mobile, left sidebar on desktop */}
       {designerOpen && (
-      <div className="absolute inset-x-2 bottom-10 top-auto max-h-[68%] lg:inset-x-auto lg:left-3 lg:top-3 lg:bottom-10 lg:max-h-none z-[500] flex lg:w-76 flex-col gap-2 pointer-events-none">
+      <div className="absolute inset-x-2 bottom-10 top-auto max-h-[68%] lg:inset-x-auto lg:left-3 lg:top-3 lg:bottom-10 lg:max-h-none z-[1050] flex lg:w-76 flex-col gap-2 pointer-events-none">
         <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin bg-surface/96 backdrop-blur-xl shadow-float">
           <div className="lg:hidden flex justify-center pt-2 pb-0.5">
             <span className="h-1 w-10 rounded-full bg-border" />
@@ -1601,7 +1601,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Floating Grazing-style Drawing Action Bar */}
       {drawing && (
-        <div className="absolute top-2.5 inset-x-2 lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 z-[550] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-forest/40 bg-surface/96 px-3 py-2 text-xs shadow-float backdrop-blur-xl">
+        <div className="absolute top-2.5 inset-x-2 lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 z-[1060] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-forest/40 bg-surface/96 px-3 py-2 text-xs shadow-float backdrop-blur-xl">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="font-semibold text-ink inline-flex items-center gap-1 truncate">
               <span>{CAT_MAP[activeCat].emoji}</span>
@@ -1669,7 +1669,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Feature inspector — bottom sheet on mobile, right sidebar on desktop */}
       {selected && (
-        <div className="absolute inset-x-2 bottom-10 top-auto max-h-[56%] lg:inset-x-auto lg:right-3 lg:top-3 lg:bottom-10 lg:max-h-none lg:w-80 z-[500] pointer-events-none flex flex-col">
+        <div className="absolute inset-x-2 bottom-10 top-auto max-h-[56%] lg:inset-x-auto lg:right-3 lg:top-3 lg:bottom-10 lg:max-h-none lg:w-80 z-[1050] pointer-events-none flex flex-col">
           <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin p-4 bg-surface/96 backdrop-blur-xl shadow-float space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
