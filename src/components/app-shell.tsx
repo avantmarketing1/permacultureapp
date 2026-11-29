@@ -19,15 +19,41 @@ import { seasonFor, SEASON_META } from "@/lib/seasons";
 
 function useIsDark() {
   const theme = useFarm((s) => s.theme);
-  const [systemDark, setSystemDark] = React.useState(false);
+  const setTheme = useFarm((s) => s.setTheme);
+  const hydrated = useFarm((s) => s.hydrated);
+  const [systemDark, setSystemDark] = React.useState(true);
+
+  // Sync with platform-wide ftf_theme (defaulting to dark across Field to Forest)
+  React.useEffect(() => {
+    if (!hydrated) return;
+    try {
+      const shared = window.localStorage.getItem("ftf_theme");
+      if (shared === "light" || shared === "dark") {
+        if (theme !== shared) setTheme(shared);
+      } else if (theme === "system") {
+        setTheme("dark");
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [hydrated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   React.useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     setSystemDark(mq.matches);
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "ftf_theme" && (e.newValue === "dark" || e.newValue === "light")) {
+        setTheme(e.newValue);
+      }
+    };
     mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      mq.removeEventListener("change", onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [setTheme]);
 
   const isDark = theme === "dark" || (theme === "system" && systemDark);
 

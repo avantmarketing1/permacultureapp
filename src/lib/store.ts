@@ -65,10 +65,23 @@ export const useFarm = create<FarmState>()(
     (set) => ({
       ...EMPTY_COLLECTIONS,
       settings: DEFAULT_SETTINGS,
-      theme: "system",
+      theme: "dark",
       hydrated: false,
       setHydrated: () => set({ hydrated: true }),
-      setTheme: (theme) => set({ theme }),
+      setTheme: (theme) => {
+        if (typeof window !== "undefined") {
+          try {
+            if (theme === "dark" || theme === "light") {
+              window.localStorage.setItem("ftf_theme", theme);
+            } else {
+              window.localStorage.removeItem("ftf_theme");
+            }
+          } catch {
+            /* ignore storage errors */
+          }
+        }
+        set({ theme });
+      },
       updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
       add: (key, item) => {
         const full = { ...item, id: item.id ?? uid() } as ItemOf<typeof key>;
