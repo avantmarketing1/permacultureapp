@@ -394,7 +394,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onCloud={() => setCloudOpen(true)}
           isDark={isDark}
         />
-        <main className={cn("flex-1", fullBleed ? "pb-0" : "pb-24 lg:pb-10 px-4 py-5 sm:px-6 lg:px-10 lg:py-8 max-w-[1500px] w-full mx-auto")}>
+        <main className={cn("flex-1", fullBleed ? "pb-0" : "pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-10 px-4 py-5 sm:px-6 lg:px-10 lg:py-8 max-w-[1500px] w-full mx-auto")}>
           {children}
         </main>
       </div>
