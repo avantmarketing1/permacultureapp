@@ -1278,7 +1278,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Farm Designer panel — collapsible bottom sheet on mobile, left sidebar on desktop */}
       {designerOpen && (
-      <div className="absolute inset-x-2 bottom-2 top-auto max-h-[72%] lg:inset-x-auto lg:left-3 lg:top-3 lg:bottom-3 lg:max-h-none z-[500] flex lg:w-76 flex-col gap-2 pointer-events-none">
+      <div className="absolute inset-x-2 bottom-10 top-auto max-h-[68%] lg:inset-x-auto lg:left-3 lg:top-3 lg:bottom-10 lg:max-h-none z-[500] flex lg:w-76 flex-col gap-2 pointer-events-none">
         <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin bg-surface/96 backdrop-blur-xl shadow-float">
           <div className="lg:hidden flex justify-center pt-2 pb-0.5">
             <span className="h-1 w-10 rounded-full bg-border" />
@@ -1669,7 +1669,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Feature inspector — bottom sheet on mobile, right sidebar on desktop */}
       {selected && (
-        <div className="absolute inset-x-2 bottom-2 top-auto max-h-[58%] lg:inset-x-auto lg:right-3 lg:top-3 lg:bottom-3 lg:max-h-none lg:w-80 z-[500] pointer-events-none flex flex-col">
+        <div className="absolute inset-x-2 bottom-10 top-auto max-h-[56%] lg:inset-x-auto lg:right-3 lg:top-3 lg:bottom-10 lg:max-h-none lg:w-80 z-[500] pointer-events-none flex flex-col">
           <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin p-4 bg-surface/96 backdrop-blur-xl shadow-float space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
