@@ -300,7 +300,17 @@ export const useFarm = create<FarmState>()(
           ...s,
           ...EMPTY_COLLECTIONS,
           ...data,
-          settings: data.settings ?? s.settings,
+          settings: data.settings
+            ? {
+                ...data.settings,
+                boundaryRings:
+                  data.settings.boundaryRings && data.settings.boundaryRings.length > 0
+                    ? data.settings.boundaryRings
+                    : data.settings.lotDp && data.settings.lotDp === s.settings.lotDp
+                      ? s.settings.boundaryRings
+                      : data.settings.boundaryRings,
+              }
+            : s.settings,
           scenarios: data.scenarios ?? s.scenarios,
           activeScenarioId: data.activeScenarioId ?? s.activeScenarioId,
         })),

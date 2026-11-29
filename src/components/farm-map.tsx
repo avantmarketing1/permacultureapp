@@ -193,6 +193,15 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   }, [settings.lotDp]);
   const [lotInput, setLotInput] = React.useState(initialLotDp.lot);
   const [dpInput, setDpInput] = React.useState(initialLotDp.dp);
+  const didInitialBoundaryFitRef = React.useRef(false);
+
+  // Sync Lot/DP input boxes when settings.lotDp hydrates from IndexedDB / cloud sync
+  React.useEffect(() => {
+    if (!lotInput && !dpInput && (initialLotDp.lot || initialLotDp.dp)) {
+      setLotInput(initialLotDp.lot);
+      setDpInput(initialLotDp.dp);
+    }
+  }, [initialLotDp.lot, initialLotDp.dp, lotInput, dpInput]);
   const [lotLoading, setLotLoading] = React.useState(false);
   const [sharedProps, setSharedProps] = React.useState<SharedPropertyRecord[]>([]);
   const [activeSharedKeys, setActiveSharedKeys] = React.useState<Record<string, boolean>>(() => {
@@ -594,24 +603,30 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     const group = parcelLayerRef.current;
     if (!group) return;
     group.clearLayers();
-    if (!showBoundary) return;
-    for (const ring of settings.boundaryRings ?? []) {
-      if (ring.length < 3) continue;
-      const latlngs: [number, number][] = ring.map(([lng, lat]) => [lat, lng]);
-      const first = latlngs[0];
-      const last = latlngs[latlngs.length - 1];
-      const closed = first[0] === last[0] && first[1] === last[1] ? latlngs : [...latlngs, first];
-      // Pure boundary line (no polygon fill, non-interactive, ignored by Geoman edit) so zones draw freely inside
-      L.polyline(closed, {
-        color: "#f59e0b",
-        weight: 3,
-        dashArray: "8 6",
-        opacity: 0.95,
-        interactive: false,
-        pmIgnore: true,
-      } as L.PolylineOptions).addTo(group);
+    const rings = settings.boundaryRings ?? [];
+    if (showBoundary) {
+      for (const ring of rings) {
+        if (ring.length < 3) continue;
+        const latlngs: [number, number][] = ring.map(([lng, lat]) => [lat, lng]);
+        const first = latlngs[0];
+        const last = latlngs[latlngs.length - 1];
+        const closed = first[0] === last[0] && first[1] === last[1] ? latlngs : [...latlngs, first];
+        // Pure boundary line (no polygon fill, non-interactive, ignored by Geoman edit) so zones draw freely inside
+        L.polyline(closed, {
+          color: "#f59e0b",
+          weight: 3,
+          dashArray: "8 6",
+          opacity: 0.95,
+          interactive: false,
+          pmIgnore: true,
+        } as L.PolylineOptions).addTo(group);
+      }
     }
-  }, [settings.boundaryRings, showBoundary]);
+    if (!didInitialBoundaryFitRef.current && rings.length > 0 && mapRef.current) {
+      didInitialBoundaryFitRef.current = true;
+      fitRingsOnMap(rings, [settings.lat, settings.lng]);
+    }
+  }, [settings.boundaryRings, showBoundary, settings.lat, settings.lng]);
 
   // ── Render toggleable Grazing OS & Rainforest Regen overlay layers ──
   React.useEffect(() => {

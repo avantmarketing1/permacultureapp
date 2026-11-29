@@ -70,6 +70,7 @@ export async function onRequestGet(ctx: PagesContext): Promise<Response> {
       lng: farmRow.lng,
       address: farmRow.address,
       lotDp: typeof meta.lotDp === "string" ? meta.lotDp : undefined,
+      boundaryRings: Array.isArray(meta.boundaryRings) ? meta.boundaryRings : undefined,
       climate: farmRow.climate,
       areaHa: farmRow.area_ha,
       currency: farmRow.currency,
@@ -139,6 +140,9 @@ export async function onRequestPut(ctx: PagesContext): Promise<Response> {
   }
   const metaPayload: Record<string, unknown> = {};
   if (typeof s.lotDp === "string" && s.lotDp.trim()) metaPayload.lotDp = s.lotDp.trim();
+  if (Array.isArray(s.boundaryRings) && s.boundaryRings.length > 0) {
+    metaPayload.boundaryRings = s.boundaryRings;
+  }
   if (typeof payload.activeScenarioId === "string" && payload.activeScenarioId) {
     metaPayload.activeScenarioId = payload.activeScenarioId;
   }
