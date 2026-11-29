@@ -207,6 +207,36 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     [allPlants],
   );
   const sunSummary = React.useMemo(() => solsticeAzimuths(settings.lat, settings.lng), [settings.lat, settings.lng]);
+  const parcelStats = React.useMemo(() => {
+    const rings = settings.boundaryRings ?? [];
+    if (rings.length > 0) {
+      let totalM2 = 0;
+      for (const ring of rings) {
+        if (ring.length < 3) continue;
+        const closed =
+          ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
+            ? ring
+            : [...ring, ring[0]];
+        totalM2 += geometryMeasure({ type: "Polygon", coordinates: [closed] }).areaM2 ?? 0;
+      }
+      const ha = totalM2 / 10_000;
+      return {
+        hasBoundary: true,
+        sections: rings.length,
+        areaM2: totalM2,
+        areaHa: ha,
+        areaAcres: ha * 2.47105,
+      };
+    }
+    const ha = settings.areaHa || 0;
+    return {
+      hasBoundary: false,
+      sections: 0,
+      areaM2: ha * 10_000,
+      areaHa: ha,
+      areaAcres: ha * 2.47105,
+    };
+  }, [settings.boundaryRings, settings.areaHa]);
 
   // Reset elevation profile when selection changes
   React.useEffect(() => {
@@ -812,7 +842,13 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     return () => window.removeEventListener("keydown", onKey);
   }, [drawing, drawVertexCount, stopDraw, undoLastVertex, finishDrawing]);
 
-  const flyHome = () => mapRef.current?.flyTo([settings.lat, settings.lng], 17, { duration: 0.8 });
+  const flyHome = () => {
+    if (settings.boundaryRings?.length) {
+      fitRingsOnMap(settings.boundaryRings, [settings.lat, settings.lng]);
+    } else {
+      mapRef.current?.flyTo([settings.lat, settings.lng], 17, { duration: 0.8 });
+    }
+  };
 
   const setHomeHere = () => {
     const c = mapRef.current?.getCenter();
@@ -935,9 +971,32 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
                   Map
                 </button>
               </div>
-              <p className="text-[10px] text-muted leading-snug">
-                Draws exact NSW property boundary + mapped creeks and fits map to parcel.
-              </p>
+              {parcelStats.hasBoundary ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[11px]">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-medium uppercase tracking-wide text-amber-400">
+                      {settings.lotDp || "Property Boundary"}
+                      {parcelStats.sections > 1 ? ` · ${parcelStats.sections} sections` : ""}
+                    </div>
+                    <div className="font-semibold text-ink">
+                      {parcelStats.areaHa.toFixed(2)} ha{" "}
+                      <span className="font-normal text-muted">({parcelStats.areaAcres.toFixed(1)} ac)</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fitRingsOnMap(settings.boundaryRings ?? [], [settings.lat, settings.lng])}
+                    className="shrink-0 rounded-lg border border-amber-500/40 bg-surface/80 px-2 py-1 text-[10px] font-semibold text-amber-400 hover:bg-amber-500/20"
+                    title="Zoom map to full property boundary"
+                  >
+                    Fit parcel
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[10px] text-muted leading-snug">
+                  Draws exact NSW property boundary + mapped creeks and calculates total farm area.
+                </p>
+              )}
               {sharedProps.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-0.5">
                   {sharedProps.slice(0, 2).map((sp, i) => (

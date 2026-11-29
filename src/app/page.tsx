@@ -114,7 +114,19 @@ export default function DashboardPage() {
                 <span>{moon.emoji} {moon.name}</span>
                 <span className="opacity-50">·</span>
                 <span>{season}</span>
-                {settings.address && (
+                {settings.lotDp && (
+                  <>
+                    <span className="opacity-50">·</span>
+                    <span>{settings.lotDp}</span>
+                  </>
+                )}
+                {settings.areaHa > 0 && (
+                  <>
+                    <span className="opacity-50">·</span>
+                    <span className="font-semibold">{settings.areaHa.toFixed(2)} ha</span>
+                  </>
+                )}
+                {!settings.lotDp && settings.address && (
                   <>
                     <span className="opacity-50">·</span>
                     <span className="truncate max-w-[200px]">{settings.address}</span>
