@@ -71,6 +71,7 @@ export async function onRequestGet(ctx: PagesContext): Promise<Response> {
       address: farmRow.address,
       lotDp: typeof meta.lotDp === "string" ? meta.lotDp : undefined,
       boundaryRings: Array.isArray(meta.boundaryRings) ? meta.boundaryRings : undefined,
+      mappedCreeks: Array.isArray(meta.mappedCreeks) ? meta.mappedCreeks : undefined,
       climate: farmRow.climate,
       areaHa: farmRow.area_ha,
       currency: farmRow.currency,
@@ -142,6 +143,9 @@ export async function onRequestPut(ctx: PagesContext): Promise<Response> {
   if (typeof s.lotDp === "string" && s.lotDp.trim()) metaPayload.lotDp = s.lotDp.trim();
   if (Array.isArray(s.boundaryRings) && s.boundaryRings.length > 0) {
     metaPayload.boundaryRings = s.boundaryRings;
+  }
+  if (Array.isArray(s.mappedCreeks) && s.mappedCreeks.length > 0) {
+    metaPayload.mappedCreeks = s.mappedCreeks;
   }
   if (typeof payload.activeScenarioId === "string" && payload.activeScenarioId) {
     metaPayload.activeScenarioId = payload.activeScenarioId;

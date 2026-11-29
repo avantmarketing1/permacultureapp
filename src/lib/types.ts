@@ -114,6 +114,8 @@ export interface FarmSettings {
   lotDp?: string;
   /** Non-interactive NSW cadastre / property boundary rings in GeoJSON [lng, lat][] order */
   boundaryRings?: number[][][];
+  /** Toggleable NSW Hydrography mapped creeks in GeoJSON [lng, lat][] order */
+  mappedCreeks?: Array<{ name: string; perenniality: string; coordinates: number[][] }>;
   climate: Climate;
   areaHa: number;
   onboarded: boolean;

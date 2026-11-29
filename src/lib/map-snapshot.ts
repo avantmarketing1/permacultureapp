@@ -198,6 +198,7 @@ export async function captureFarmMapSnapshot(opts: {
   byId: (id?: string) => Plant | undefined;
   hiddenGroups: Record<string, boolean>;
   showBoundary: boolean;
+  showCreeks: boolean;
   showSunArc: boolean;
   showCanopies: boolean;
   canopyYear: number;
@@ -290,6 +291,36 @@ export async function captureFarmMapSnapshot(opts: {
       label: opts.settings.lotDp ? `Property Boundary (${opts.settings.lotDp})` : "Property Boundary",
       color: "#f59e0b",
       kind: "dashed-line",
+    });
+  }
+
+  // 2b. NSW Hydrography Mapped Creeks (if toggled ON)
+  const creeksList = opts.settings.mappedCreeks ?? [];
+  if (opts.showCreeks && creeksList.length > 0) {
+    for (const c of creeksList) {
+      if (!c.coordinates || c.coordinates.length < 2) continue;
+      const pts = c.coordinates.map(([lng, lat]) => toCanvas(lat, lng));
+      // Soft riparian halo
+      ctx.save();
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
+      ctx.lineWidth = 11;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+      // Crisp perennial / intermittent centre line
+      ctx.strokeStyle = c.perenniality === "Perennial" ? "#0284c7" : "#38bdf8";
+      ctx.lineWidth = c.perenniality === "Perennial" ? 4 : 3;
+      if (c.perenniality !== "Perennial") ctx.setLineDash([8, 6]);
+      ctx.stroke();
+      ctx.restore();
+    }
+    pushLegend("nsw-creeks", {
+      label: "NSW Mapped Creeks",
+      color: "#0284c7",
+      kind: "line",
+      count: creeksList.length,
     });
   }
 

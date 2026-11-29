@@ -177,6 +177,21 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   const [selectedId, setSelectedId] = React.useState<string | null>(initialFeatureId ?? null);
   const [hiddenGroups, setHiddenGroups] = React.useState<Record<string, boolean>>({});
   const [showBoundary, setShowBoundary] = React.useState(true);
+  const [showCreeks, setShowCreeks] = React.useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return window.localStorage.getItem("canopy:showCreeks") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem("canopy:showCreeks", showCreeks ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [showCreeks]);
   const [showSunArc, setShowSunArc] = React.useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     try {
@@ -298,25 +313,55 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
     fetchSharedPlatformProperties(cloudToken).then(setSharedProps).catch(() => {});
   }, [cloudToken]);
 
-  // Migrate any legacy cadastre boundary polygon features out of Zones into non-interactive settings.boundaryRings
+  // Migrate any legacy cadastre boundary polygons & NSW Hydrography creeks out of editable features into settings
   React.useEffect(() => {
-    const legacy = features.filter(
+    const legacyBounds = features.filter(
       (f) =>
         f.geometry.type === "Polygon" &&
         (f.category === "property-boundary" || f.notes?.startsWith("Imported from NSW Spatial Cadastre")),
     );
-    if (legacy.length === 0) return;
-    const rings: number[][][] = [];
-    for (const f of legacy) {
-      if (f.geometry.type === "Polygon" && f.geometry.coordinates[0]?.length >= 3) {
-        rings.push(f.geometry.coordinates[0]);
+    const legacyCreeks = features.filter(
+      (f) =>
+        f.geometry.type === "LineString" &&
+        f.category === "sector-water" &&
+        f.notes?.startsWith("NSW Hydrography ("),
+    );
+    if (legacyBounds.length === 0 && legacyCreeks.length === 0) return;
+
+    const patch: Partial<typeof settings> = {};
+    if (legacyBounds.length > 0) {
+      const rings: number[][][] = [];
+      for (const f of legacyBounds) {
+        if (f.geometry.type === "Polygon" && f.geometry.coordinates[0]?.length >= 3) {
+          rings.push(f.geometry.coordinates[0]);
+        }
+        remove("features", f.id);
       }
-      remove("features", f.id);
+      if (rings.length > 0 && !(settings.boundaryRings && settings.boundaryRings.length > 0)) {
+        patch.boundaryRings = rings;
+      }
     }
-    if (rings.length > 0 && !(settings.boundaryRings && settings.boundaryRings.length > 0)) {
-      updateSettings({ boundaryRings: rings });
+    if (legacyCreeks.length > 0) {
+      const creeks: Array<{ name: string; perenniality: string; coordinates: number[][] }> = [];
+      for (const f of legacyCreeks) {
+        if (f.geometry.type === "LineString" && f.geometry.coordinates.length >= 2) {
+          const m = f.notes?.match(/NSW Hydrography \(([^)]+)\)/);
+          creeks.push({
+            name: f.name,
+            perenniality: m?.[1] || "Watercourse",
+            coordinates: f.geometry.coordinates,
+          });
+        }
+        remove("features", f.id);
+      }
+      if (creeks.length > 0 && !(settings.mappedCreeks && settings.mappedCreeks.length > 0)) {
+        patch.mappedCreeks = creeks;
+      }
     }
-  }, [features, remove, settings.boundaryRings, updateSettings]);
+    if (Object.keys(patch).length > 0) {
+      updateSettings(patch);
+    }
+  }, [features, remove, settings.boundaryRings, settings.mappedCreeks, updateSettings]);
 
   const fitRingsOnMap = (rings: number[][][], fallbackCenter?: [number, number]) => {
     const map = mapRef.current;
@@ -372,28 +417,19 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
         return closed;
       });
 
-      // Import mapped NSW Hydrography creeks/watercourses as overland flow lines
-      let creekCount = 0;
-      for (const c of data.creeks.slice(0, 15)) {
-        add("features", {
-          name: c.name,
-          category: "sector-water",
-          geometry: { type: "LineString", coordinates: c.coordinates },
-          notes: `NSW Hydrography (${c.perenniality}) — ${data.lotDp}`,
-          createdAt: new Date().toISOString(),
-        });
-        creekCount++;
-      }
+      // Store mapped NSW Hydrography creeks on settings (toggleable on/off like Grazing OS)
+      const mappedCreeks = data.creeks.slice(0, 20);
+      const creekCount = mappedCreeks.length;
 
       const areaHa = totalAreaM2 > 0 ? Math.round((totalAreaM2 / 10_000) * 100) / 100 : settings.areaHa;
       skipNextCenterSyncRef.current = true;
       setShowBoundary(true);
-      setHiddenGroups((h) => ({ ...h, Sectors: false }));
       updateSettings({
         lat: centerLat,
         lng: centerLng,
         lotDp: data.lotDp,
         boundaryRings: normalizedRings,
+        mappedCreeks,
         areaHa,
         climate: guessClimate(centerLat),
       });
@@ -698,11 +734,39 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
         }
       });
     }
+
+    // Render toggleable NSW Hydrography mapped creeks (Grazing-style riparian halo + perennial/intermittent lines)
+    if (showCreeks) {
+      const allowTip = !drawing;
+      for (const creek of settings.mappedCreeks ?? []) {
+        if (!creek.coordinates || creek.coordinates.length < 2) continue;
+        const latlngs: [number, number][] = creek.coordinates.map(([lng, lat]) => [lat, lng]);
+        L.polyline(latlngs, {
+          color: "#38bdf8",
+          weight: 9,
+          opacity: 0.24,
+          interactive: false,
+          pmIgnore: true,
+        } as L.PolylineOptions).addTo(group);
+        const line = L.polyline(latlngs, {
+          color: creek.perenniality === "Perennial" ? "#0284c7" : "#38bdf8",
+          weight: creek.perenniality === "Perennial" ? 3 : 2.2,
+          dashArray: creek.perenniality === "Perennial" ? undefined : "5 4",
+          interactive: allowTip,
+          pmIgnore: true,
+        } as L.PolylineOptions);
+        if (allowTip) {
+          line.bindTooltip(`🌊 ${creek.name} (${creek.perenniality})`, { sticky: true, className: "feature-label" });
+        }
+        line.addTo(group);
+      }
+    }
+
     if (!didInitialBoundaryFitRef.current && rings.length > 0 && mapRef.current) {
       didInitialBoundaryFitRef.current = true;
       fitRingsOnMap(rings, [settings.lat, settings.lng]);
     }
-  }, [settings.boundaryRings, showBoundary, editingShapes, settings.lat, settings.lng, settings.areaHa, updateSettings]);
+  }, [settings.boundaryRings, settings.mappedCreeks, showBoundary, showCreeks, editingShapes, drawing, settings.lat, settings.lng, settings.areaHa, updateSettings]);
 
   // ── Render toggleable Grazing OS & Rainforest Regen overlay layers ──
   React.useEffect(() => {
@@ -751,9 +815,9 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
         poly.addTo(group);
       }
 
-      // Draw overlay creeks if present and not already drawn as NSW hydrography
-      const hasHydro = features.some((f) => f.category === "sector-water" && f.notes?.startsWith("NSW Hydrography ("));
-      if (!hasHydro) {
+      // Draw overlay creeks if showCreeks is ON and not already rendered from settings.mappedCreeks
+      const hasHydro = (settings.mappedCreeks?.length ?? 0) > 0;
+      if (showCreeks && !hasHydro) {
         for (const c of (sp.creeks ?? []).slice(0, 15)) {
           if (!c.coordinates || c.coordinates.length < 2) continue;
           const latlngs: [number, number][] = c.coordinates.map(([lng, lat]) => [lat, lng]);
@@ -767,7 +831,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
         }
       }
     }
-  }, [sharedProps, activeSharedKeys, drawing, features]);
+  }, [sharedProps, activeSharedKeys, drawing, showCreeks, settings.mappedCreeks]);
 
   // ── Render features (including True-Scale Canopies & Directional Sector Wedges) ──
   React.useEffect(() => {
@@ -1141,6 +1205,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
           byId,
           hiddenGroups,
           showBoundary,
+          showCreeks,
           showSunArc,
           showCanopies,
           canopyYear,
@@ -1481,6 +1546,13 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
                 <LandPlot className="h-3.5 w-3.5" /> Boundary
               </button>
             )}
+            <button
+              onClick={() => setShowCreeks((v) => !v)}
+              className={cn("inline-flex items-center gap-1 rounded-lg px-2 py-1", showCreeks ? "bg-sky-500/20 text-sky-400 font-medium" : "text-muted")}
+              title="Toggle NSW Mapped Creeks & Watercourses"
+            >
+              <Waves className="h-3.5 w-3.5" /> NSW Creeks
+            </button>
             <button
               onClick={toggleEditMode}
               className={cn("inline-flex items-center gap-1 rounded-lg px-2 py-1", editingShapes ? "bg-forest text-white dark:text-[#0d130f] font-medium" : "text-muted hover:text-ink")}

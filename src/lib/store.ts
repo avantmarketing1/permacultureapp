@@ -309,6 +309,12 @@ export const useFarm = create<FarmState>()(
                     : data.settings.lotDp && data.settings.lotDp === s.settings.lotDp
                       ? s.settings.boundaryRings
                       : data.settings.boundaryRings,
+                mappedCreeks:
+                  data.settings.mappedCreeks && data.settings.mappedCreeks.length > 0
+                    ? data.settings.mappedCreeks
+                    : data.settings.lotDp && data.settings.lotDp === s.settings.lotDp
+                      ? s.settings.mappedCreeks
+                      : data.settings.mappedCreeks,
               }
             : s.settings,
           scenarios: data.scenarios ?? s.scenarios,
