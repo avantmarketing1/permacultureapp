@@ -362,7 +362,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const fullBleed = pathname.startsWith("/map");
 
   return (
-    <div className="relative z-10 flex min-h-screen">
+    <div className="relative z-10 flex min-h-dvh">
       <aside className="hidden lg:block fixed inset-y-0 left-0 w-64 border-r border-border/70 bg-surface/60 backdrop-blur-xl">
         <Sidebar />
       </aside>
@@ -372,7 +372,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="lg:hidden fixed inset-0 z-[1300]">
             <motion.div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMobileOpen(false)} />
             <motion.aside
-              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface shadow-float pb-[env(safe-area-inset-bottom)]"
+              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface shadow-float pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
               initial={{ x: -300 }}
               animate={{ x: 0 }}
               exit={{ x: -300 }}
@@ -394,7 +394,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onCloud={() => setCloudOpen(true)}
           isDark={isDark}
         />
-        <main className={cn("flex-1", fullBleed ? "pb-0" : "pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-10 px-4 py-5 sm:px-6 lg:px-10 lg:py-8 max-w-[1500px] w-full mx-auto")}>
+        <main className={cn("flex-1", fullBleed ? "pb-0" : "px-4 pt-5 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-8 lg:pb-10 max-w-[1500px] w-full mx-auto")}>
           {children}
         </main>
       </div>

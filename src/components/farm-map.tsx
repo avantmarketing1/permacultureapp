@@ -1113,7 +1113,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
   const isWedgeSector = selected ? WEDGE_SECTOR_CATS.has(selected.category) : false;
 
   return (
-    <div className="relative isolate z-0 h-[calc(100dvh-4rem-4.5rem-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-4rem)] w-full overflow-hidden">
+    <div className="relative isolate z-0 h-[calc(100dvh-4rem-3.75rem)] lg:h-[calc(100dvh-4rem)] w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Compact floating quick-bar when Farm Designer is collapsed (default on mobile phones) */}
@@ -1164,7 +1164,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Farm Designer panel — collapsible bottom sheet on mobile, left sidebar on desktop */}
       {designerOpen && (
-      <div className="absolute inset-x-2 bottom-3 top-auto max-h-[70%] lg:inset-x-auto lg:left-3 lg:top-3 lg:bottom-3 lg:max-h-none z-[500] flex lg:w-76 flex-col gap-2 pointer-events-none">
+      <div className="absolute inset-x-2 bottom-2 top-auto max-h-[72%] lg:inset-x-auto lg:left-3 lg:top-3 lg:bottom-3 lg:max-h-none z-[500] flex lg:w-76 flex-col gap-2 pointer-events-none">
         <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin bg-surface/96 backdrop-blur-xl shadow-float">
           <div className="lg:hidden flex justify-center pt-2 pb-0.5">
             <span className="h-1 w-10 rounded-full bg-border" />
@@ -1546,7 +1546,7 @@ export default function FarmMap({ initialFeatureId }: { initialFeatureId?: strin
 
       {/* Feature inspector — bottom sheet on mobile, right sidebar on desktop */}
       {selected && (
-        <div className="absolute inset-x-2 bottom-3 top-auto max-h-[58%] lg:inset-x-auto lg:right-3 lg:top-3 lg:bottom-3 lg:max-h-none lg:w-80 z-[500] pointer-events-none flex flex-col">
+        <div className="absolute inset-x-2 bottom-2 top-auto max-h-[58%] lg:inset-x-auto lg:right-3 lg:top-3 lg:bottom-3 lg:max-h-none lg:w-80 z-[500] pointer-events-none flex flex-col">
           <Card className="pointer-events-auto max-h-full overflow-y-auto scrollbar-thin p-4 bg-surface/96 backdrop-blur-xl shadow-float space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
