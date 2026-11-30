@@ -491,7 +491,7 @@ export function AccountGate() {
                 <Trees className="h-4 w-4 text-forest" /> New to Field to Forest?
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                Create one unified account &amp; pin your property on Google Maps — <strong>100% free forever within 50 km of the Big Scrub</strong>, or a full 30-day free trial Australia-wide.
+                Create one account for all three farm apps — <strong>free for landowners in the Northern Rivers region of NSW</strong>, or start a full 30-day free trial anywhere else.
               </p>
               <a
                 href="/signup?next=/permaculture/app"
@@ -565,8 +565,8 @@ export function EntitlementGate() {
             {needsVerify
               ? `We sent a verification link to ${user?.email}. Click that link to confirm your email and pin your property on the map.`
               : needsOnboarding
-                ? "Pin your property on Google Maps so we can check your 50 km Big Scrub free zone eligibility and pre-load your Lot/DP boundaries & creeks."
-                : "All your saved farm maps, guilds, and plantings are safely preserved. Activate your $20 AUD/month membership to unlock Canopy, Grazing OS, and Rainforest Regen together."}
+                ? "Mark your property on the map so we can check your Northern Rivers NSW free access and load your Lot/DP boundaries & creeks automatically."
+                : "All your saved farm maps, guilds, and plantings are safely kept on your account. Activate your $20 AUD/month membership to keep using Canopy, Grazing OS, and Rainforest Regen together."}
           </p>
         </div>
 
