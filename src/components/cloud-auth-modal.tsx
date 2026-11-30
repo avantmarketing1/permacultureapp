@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Cloud, LogOut, RefreshCw, Check, ArrowRight, KeyRound, Mail, ArrowLeft } from "lucide-react";
+import { Cloud, LogOut, RefreshCw, Check, ArrowRight, KeyRound, Mail, ArrowLeft, Lock, MapPin, Trees } from "lucide-react";
 import {
   authenticateCloud,
   changeCloudPassword,
   completePasswordReset,
   pullFromCloud,
   pushToCloud,
+  refreshCloudEntitlement,
   requestPasswordReset,
   useCloud,
 } from "@/lib/cloud";
@@ -126,6 +127,12 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
             </div>
             {lastSyncedAt && <div className="text-muted">Last synced: {new Date(lastSyncedAt).toLocaleTimeString()}</div>}
             {error && <div className="text-terra">Note: {error}</div>}
+            <div className="pt-1 flex items-center justify-between border-t border-border/60">
+              <span className="text-muted">{useCloud.getState().entitlement?.label || "Field to Forest Account"}</span>
+              <a href="/billing?next=/permaculture/app" className="font-semibold text-forest hover:underline">
+                Membership &amp; Billing →
+              </a>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -432,31 +439,7 @@ export function AccountGate() {
           </form>
         ) : (
           <>
-            <Tabs
-              value={mode}
-              onChange={(m) => {
-                setMode(m);
-                setErr(null);
-                setInfo(null);
-              }}
-              tabs={[
-                { id: "login", label: "Sign in" },
-                { id: "register", label: "Create account" },
-              ]}
-            />
-
-            <form onSubmit={submit} className="mt-5 space-y-4">
-              {mode === "register" && (
-                <Field label="Your name">
-                  <Input
-                    autoFocus
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Alex"
-                    className="h-11"
-                  />
-                </Field>
-              )}
+            <form onSubmit={submit} className="space-y-4">
               <Field label="Email address">
                 <Input
                   type="email"
@@ -478,21 +461,19 @@ export function AccountGate() {
                 />
               </Field>
 
-              {mode === "login" && (
-                <div className="text-right -mt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setView("forgot");
-                      setErr(null);
-                      setInfo(null);
-                    }}
-                    className="text-xs font-medium text-forest hover:underline cursor-pointer"
-                  >
-                    Forgot password?
-                  </button>
-                </div>
-              )}
+              <div className="text-right -mt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView("forgot");
+                    setErr(null);
+                    setInfo(null);
+                  }}
+                  className="text-xs font-medium text-forest hover:underline cursor-pointer"
+                >
+                  Forgot password?
+                </button>
+              </div>
 
               {err && (
                 <div className="rounded-xl border border-terra/40 bg-terra/10 px-3.5 py-2.5 text-xs font-medium text-terra">
@@ -501,15 +482,126 @@ export function AccountGate() {
               )}
 
               <Button type="submit" size="lg" className="w-full justify-center" loading={loading}>
-                {mode === "register" ? "Create account & continue" : "Sign in to my farm"} <ArrowRight className="h-4 w-4" />
+                Sign in to my farm <ArrowRight className="h-4 w-4" />
               </Button>
             </form>
+
+            <div className="mt-5 rounded-2xl border border-forest/25 bg-forest/8 p-4 text-center space-y-2.5">
+              <div className="text-xs font-semibold text-ink flex items-center justify-center gap-1.5">
+                <Trees className="h-4 w-4 text-forest" /> New to Field to Forest?
+              </div>
+              <p className="text-xs text-muted leading-relaxed">
+                Create one unified account &amp; pin your property on Google Maps — <strong>100% free forever within 50 km of the Big Scrub</strong>, or a full 30-day free trial Australia-wide.
+              </p>
+              <a
+                href="/signup?next=/permaculture/app"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-forest/35 bg-surface px-4 py-2.5 text-xs font-semibold text-forest hover:bg-forest/10 transition"
+              >
+                Create Free Account &amp; Map Property <ArrowRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
           </>
         )}
 
         <div className="mt-5 flex items-center justify-center gap-1.5 text-xs text-muted">
           <Cloud className="h-3.5 w-3.5 text-forest" />
           <span>Your farm is automatically synced to the cloud</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Full-screen onboarding or subscription gate when entitlement requires action. */
+export function EntitlementGate() {
+  const { user, token, entitlement, setSession } = useCloud();
+  const [refreshing, setRefreshing] = React.useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const next = await refreshCloudEntitlement();
+      if (next?.allowed) {
+        toast.success("Access unlocked — welcome back to Canopy!");
+      } else {
+        toast.info("Still waiting on confirmation — complete the step below.");
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (token) {
+      fetch("/permaculture/app/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    }
+    setSession(null, null, null);
+  };
+
+  const needsVerify = entitlement && !entitlement.emailVerified;
+  const needsOnboarding = entitlement && entitlement.emailVerified && !entitlement.onboardingComplete;
+
+  return (
+    <div className="relative z-10 flex min-h-screen items-center justify-center p-4">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -left-40 -top-40 h-[480px] w-[480px] rounded-full bg-moss/20 blur-3xl" />
+        <div className="absolute -bottom-40 -right-40 h-[520px] w-[520px] rounded-full bg-sun/15 blur-3xl" />
+      </div>
+
+      <div className="relative w-full max-w-md rounded-[28px] border border-border bg-surface/95 p-8 sm:p-10 shadow-float backdrop-blur-xl space-y-5 text-center">
+        <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-forest/15 text-forest">
+          {needsOnboarding ? <MapPin className="h-7 w-7" /> : needsVerify ? <Mail className="h-7 w-7" /> : <Lock className="h-7 w-7" />}
+        </div>
+
+        <div className="space-y-1.5">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink">
+            {needsVerify
+              ? "Confirm Your Email First"
+              : needsOnboarding
+                ? "Pin Your Property to Unlock Canopy"
+                : "Your 30-Day Free Trial Has Ended"}
+          </h1>
+          <p className="text-sm text-muted leading-relaxed">
+            {needsVerify
+              ? `We sent a verification link to ${user?.email}. Click that link to confirm your email and pin your property on the map.`
+              : needsOnboarding
+                ? "Pin your property on Google Maps so we can check your 50 km Big Scrub free zone eligibility and pre-load your Lot/DP boundaries & creeks."
+                : "All your saved farm maps, guilds, and plantings are safely preserved. Activate your $20 AUD/month membership to unlock Canopy, Grazing OS, and Rainforest Regen together."}
+          </p>
+        </div>
+
+        <div className="space-y-2.5 pt-1">
+          {needsVerify ? (
+            <a
+              href="/signup?next=/permaculture/app"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-white dark:text-[#0d130f] hover:bg-forest-2 transition"
+            >
+              Resend Verification Link <ArrowRight className="h-4 w-4" />
+            </a>
+          ) : needsOnboarding ? (
+            <a
+              href="/onboarding?next=/permaculture/app"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-white dark:text-[#0d130f] hover:bg-forest-2 transition"
+            >
+              Complete Property Map Onboarding <ArrowRight className="h-4 w-4" />
+            </a>
+          ) : (
+            <a
+              href="/billing?next=/permaculture/app"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-5 py-3 text-sm font-semibold text-white dark:text-[#0d130f] hover:bg-forest-2 transition"
+            >
+              Activate $20 AUD/mo Membership <ArrowRight className="h-4 w-4" />
+            </a>
+          )}
+
+          <div className="flex items-center justify-center gap-3 pt-1">
+            <Button variant="secondary" size="sm" onClick={handleRefresh} loading={refreshing}>
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh Access
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleLogout} className="text-terra">
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
+            </Button>
+          </div>
         </div>
       </div>
     </div>

@@ -12,7 +12,7 @@ import { initCloudAutoSync, useCloud } from "@/lib/cloud";
 import { cn } from "@/lib/utils";
 import { Kbd, Skeleton } from "./ui";
 import { CommandPalette } from "./command-palette";
-import { AccountGate, CloudAuthModal } from "./cloud-auth-modal";
+import { AccountGate, CloudAuthModal, EntitlementGate } from "./cloud-auth-modal";
 import { Onboarding } from "./onboarding";
 import { Logo } from "./logo";
 import { seasonFor, SEASON_META } from "@/lib/seasons";
@@ -157,8 +157,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <a href="/rainforest/app" className="rounded-lg bg-bg-2/80 px-2 py-1 font-medium text-ink-2 hover:text-forest hover:bg-forest/10 transition truncate">
               🌿 Regen Plan
             </a>
-            <a href="/shop" className="rounded-lg bg-bg-2/80 px-2 py-1 font-medium text-ink-2 hover:text-forest hover:bg-forest/10 transition truncate">
-              🍄 Farm Shop
+            <a href="/billing?next=/permaculture/app" className="rounded-lg bg-bg-2/80 px-2 py-1 font-medium text-ink-2 hover:text-forest hover:bg-forest/10 transition truncate">
+              💳 Membership
             </a>
             <a href="/" className="rounded-lg bg-bg-2/80 px-2 py-1 font-medium text-forest hover:bg-forest/10 transition truncate">
               ← Main Site
@@ -305,6 +305,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const onboarded = useFarm((s) => s.settings.onboarded);
   const cloudHydrated = useCloud((s) => s.hydrated);
   const cloudUser = useCloud((s) => s.user);
+  const entitlement = useCloud((s) => s.entitlement);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
   const [cloudOpen, setCloudOpen] = React.useState(false);
@@ -346,6 +347,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <>
         <AccountGate />
+        <Toaster position="bottom-right" richColors closeButton toastOptions={{ style: { borderRadius: 14 } }} />
+      </>
+    );
+  }
+  if (entitlement && (!entitlement.emailVerified || !entitlement.onboardingComplete || !entitlement.allowed)) {
+    return (
+      <>
+        <EntitlementGate />
         <Toaster position="bottom-right" richColors closeButton toastOptions={{ style: { borderRadius: 14 } }} />
       </>
     );
@@ -394,6 +403,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onCloud={() => setCloudOpen(true)}
           isDark={isDark}
         />
+        {entitlement?.tier === "trial" && entitlement.allowed && (
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-sun/30 bg-sun/12 px-4 py-1.5 text-xs text-ink">
+            <span>
+              <strong>30-Day Free Trial</strong> · {entitlement.trialDaysLeft ?? 1}{" "}
+              {(entitlement.trialDaysLeft ?? 1) === 1 ? "day" : "days"} left across all 3 Field to Forest apps
+            </span>
+            <a
+              href="/billing?next=/permaculture/app"
+              className="font-semibold text-forest underline underline-offset-2 hover:opacity-80"
+            >
+              Upgrade ($20 AUD/mo) →
+            </a>
+          </div>
+        )}
         <main className={cn("flex-1", fullBleed ? "pb-0" : "px-4 pt-5 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-8 lg:pb-10 max-w-[1500px] w-full mx-auto")}>
           {children}
         </main>

@@ -1,4 +1,15 @@
-import { buildLandownerSessionCookie, ensureSchema, hashPassword, json, optionsResponse, randomHex, sha256Hex, type PagesContext } from "../_utils";
+import {
+  buildLandownerSessionCookie,
+  constantTimeEqualHex,
+  ensureSchema,
+  getUserEntitlement,
+  hashPassword,
+  json,
+  optionsResponse,
+  randomHex,
+  sha256Hex,
+  type PagesContext,
+} from "../_utils";
 
 export const onRequestOptions = () => optionsResponse();
 
@@ -18,7 +29,7 @@ export async function onRequestPost(ctx: PagesContext): Promise<Response> {
 
   if (!user) return json({ error: "Invalid email or password." }, 401);
   const check = await hashPassword(password, user.salt);
-  if (check !== user.password_hash) return json({ error: "Invalid email or password." }, 401);
+  if (!constantTimeEqualHex(check, user.password_hash)) return json({ error: "Invalid email or password." }, 401);
 
   const token = randomHex(32);
   const tokenHash = await sha256Hex(token);
@@ -30,8 +41,10 @@ export async function onRequestPost(ctx: PagesContext): Promise<Response> {
     .bind(tokenHash, user.id, expires, now)
     .run();
 
+  const entitlement = await getUserEntitlement(db, user.id, user.name);
+
   return json(
-    { token, user: { id: user.id, email: user.email, name: user.name } },
+    { token, user: { id: user.id, email: user.email, name: user.name }, entitlement },
     200,
     { "Set-Cookie": buildLandownerSessionCookie(token, ctx.request.url) },
   );

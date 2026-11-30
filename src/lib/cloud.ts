@@ -10,17 +10,34 @@ export interface CloudUser {
   name: string;
 }
 
+export interface UserEntitlement {
+  allowed: boolean;
+  tier: "big_scrub_free" | "grandfathered_free" | "admin_override" | "active_sub" | "trial" | "expired";
+  label: string;
+  emailVerified: boolean;
+  onboardingComplete: boolean;
+  isBigScrubFree: boolean;
+  distanceKm: number | null;
+  trialDaysLeft: number | null;
+  trialEndsAt: string | null;
+  subscriptionStatus: string;
+  currentPeriodEnd: string | null;
+  canManageBilling: boolean;
+}
+
 export type SyncState = "idle" | "syncing" | "synced" | "offline" | "error";
 
 interface CloudState {
   hydrated: boolean;
   token: string | null;
   user: CloudUser | null;
+  entitlement: UserEntitlement | null;
   status: SyncState;
   lastSyncedAt: string | null;
   error: string | null;
   setHydrated: () => void;
-  setSession: (token: string | null, user: CloudUser | null) => void;
+  setSession: (token: string | null, user: CloudUser | null, entitlement?: UserEntitlement | null) => void;
+  setEntitlement: (entitlement: UserEntitlement | null) => void;
   setStatus: (status: SyncState, error?: string | null) => void;
   setSynced: (at: string) => void;
 }
@@ -32,11 +49,12 @@ export const useCloud = create<CloudState>((set) => ({
   hydrated: false,
   token: null,
   user: null,
+  entitlement: null,
   status: "idle",
   lastSyncedAt: null,
   error: null,
   setHydrated: () => set({ hydrated: true }),
-  setSession: (token, user) => {
+  setSession: (token, user, entitlement) => {
     if (typeof localStorage !== "undefined") {
       if (token && user) {
         localStorage.setItem(TOKEN_KEY, token);
@@ -46,14 +64,16 @@ export const useCloud = create<CloudState>((set) => ({
         localStorage.removeItem(USER_KEY);
       }
     }
-    set({
+    set((prev) => ({
       token,
       user,
+      entitlement: token ? (entitlement !== undefined ? entitlement : prev.entitlement) : null,
       status: token ? "synced" : "idle",
       lastSyncedAt: token ? new Date().toISOString() : null,
       error: null,
-    });
+    }));
   },
+  setEntitlement: (entitlement) => set({ entitlement }),
   setStatus: (status, error = null) => set({ status, error }),
   setSynced: (at) => set({ status: "synced", lastSyncedAt: at, error: null }),
 }));
@@ -167,7 +187,7 @@ export async function authenticateCloud(
       if (!res.ok) {
         return { ok: false, error: j.error || "Authentication failed. Please check your credentials." };
       }
-      useCloud.getState().setSession(j.token, j.user);
+      useCloud.getState().setSession(j.token, j.user, j.entitlement ?? null);
       if (name && !useFarm.getState().settings.owner) {
         useFarm.getState().updateSettings({ owner: name });
       }
@@ -265,6 +285,30 @@ export async function changeCloudPassword(
   }
 }
 
+export async function refreshCloudEntitlement(): Promise<UserEntitlement | null> {
+  const token = useCloud.getState().token;
+  try {
+    const res = await fetch(`${API_BASE}/auth/me`, {
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (res.status === 401) {
+      useCloud.getState().setSession(null, null, null);
+      return null;
+    }
+    if (!res.ok) return null;
+    const j = (await res.json()) as { token?: string; user?: CloudUser; entitlement?: UserEntitlement | null };
+    if (j.token && j.user) {
+      useCloud.getState().setSession(j.token, j.user, j.entitlement ?? null);
+    } else if (j.entitlement !== undefined) {
+      useCloud.getState().setEntitlement(j.entitlement);
+    }
+    return j.entitlement ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Subscribe once to auto-push local store edits to the cloud (debounced 1.0s). */
 let subscribed = false;
 export function initCloudAutoSync() {
@@ -278,17 +322,18 @@ export function initCloudAutoSync() {
       try {
         useCloud.getState().setSession(savedToken, JSON.parse(savedUser));
         pullFromCloud();
+        refreshCloudEntitlement();
       } catch {
         /* ignore */
       }
       useCloud.getState().setHydrated();
     } else {
-      // Check unified Field to Forest Landowner SSO cookie (e.g. if user signed in via /rainforest/app)
+      // Check unified Field to Forest Landowner SSO cookie (e.g. from /signup, /onboarding, /grazing/app, /rainforest/app)
       fetch(`${API_BASE}/auth/me`, { credentials: "include" })
         .then((r) => (r.ok ? r.json() : null))
-        .then((j: { token?: string; user?: CloudUser } | null) => {
+        .then((j: { token?: string; user?: CloudUser; entitlement?: UserEntitlement | null } | null) => {
           if (j?.token && j?.user) {
-            useCloud.getState().setSession(j.token, j.user);
+            useCloud.getState().setSession(j.token, j.user, j.entitlement ?? null);
             pullFromCloud();
           }
         })
