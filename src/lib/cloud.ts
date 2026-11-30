@@ -317,31 +317,60 @@ export function initCloudAutoSync() {
     subscribed = true;
 
     const savedToken = localStorage.getItem(TOKEN_KEY);
-    const savedUser = localStorage.getItem(USER_KEY);
-    if (savedToken && savedUser) {
+    const savedUserRaw = localStorage.getItem(USER_KEY);
+    let savedUserId: string | null = null;
+    if (savedToken && savedUserRaw) {
       try {
-        useCloud.getState().setSession(savedToken, JSON.parse(savedUser));
-        pullFromCloud();
-        refreshCloudEntitlement();
+        const parsed = JSON.parse(savedUserRaw) as CloudUser;
+        savedUserId = parsed?.id ?? null;
       } catch {
         /* ignore */
       }
-      useCloud.getState().setHydrated();
-    } else {
-      // Check unified Field to Forest Landowner SSO cookie (e.g. from /signup, /onboarding, /grazing/app, /rainforest/app)
-      fetch(`${API_BASE}/auth/me`, { credentials: "include" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j: { token?: string; user?: CloudUser; entitlement?: UserEntitlement | null } | null) => {
-          if (j?.token && j?.user) {
-            useCloud.getState().setSession(j.token, j.user, j.entitlement ?? null);
-            pullFromCloud();
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          useCloud.getState().setHydrated();
-        });
     }
+
+    // Always check the authoritative Field to Forest SSO session first so account switches
+    // or logouts on fieldtoforestfarm.com.au immediately override any stale localStorage token.
+    fetch(`${API_BASE}/auth/me`, {
+      credentials: "include",
+      headers: savedToken ? { Authorization: `Bearer ${savedToken}` } : undefined,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { token?: string; user?: CloudUser; entitlement?: UserEntitlement | null } | null) => {
+        if (j?.token && j?.user) {
+          const switchedAccount = Boolean(savedUserId && savedUserId !== j.user.id);
+          if (switchedAccount) {
+            try {
+              localStorage.removeItem("canopy_auth_token");
+              localStorage.removeItem("canopy_auth_user");
+            } catch {
+              /* ignore */
+            }
+          }
+          useCloud.getState().setSession(j.token, j.user, j.entitlement ?? null);
+          pullFromCloud();
+        } else {
+          useCloud.getState().setSession(null, null, null);
+          try {
+            localStorage.removeItem("canopy_auth_token");
+            localStorage.removeItem("canopy_auth_user");
+          } catch {
+            /* ignore */
+          }
+        }
+      })
+      .catch(() => {
+        // Offline fallback: hydrate from localStorage if network is unreachable
+        if (savedToken && savedUserRaw) {
+          try {
+            useCloud.getState().setSession(savedToken, JSON.parse(savedUserRaw));
+          } catch {
+            /* ignore */
+          }
+        }
+      })
+      .finally(() => {
+        useCloud.getState().setHydrated();
+      });
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     useFarm.subscribe(() => {

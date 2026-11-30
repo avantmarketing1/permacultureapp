@@ -309,12 +309,26 @@ export async function getUserEntitlement(db: D1Database, userId: string, name = 
 }
 
 export function extractSessionToken(request: Request): string {
+  const cookieToken = extractCookie(request.headers.get("cookie"), SHARED_LANDOWNER_COOKIE);
+  if (cookieToken) return cookieToken;
   const auth = request.headers.get("Authorization") ?? "";
   if (auth.startsWith("Bearer ")) {
     const t = auth.slice(7).trim();
     if (t) return t;
   }
-  return extractCookie(request.headers.get("cookie"), SHARED_LANDOWNER_COOKIE) ?? "";
+  return "";
+}
+
+export function extractAllSessionTokens(request: Request): string[] {
+  const tokens = new Set<string>();
+  const cookieToken = extractCookie(request.headers.get("cookie"), SHARED_LANDOWNER_COOKIE);
+  if (cookieToken) tokens.add(cookieToken);
+  const auth = request.headers.get("Authorization") ?? "";
+  if (auth.startsWith("Bearer ")) {
+    const t = auth.slice(7).trim();
+    if (t) tokens.add(t);
+  }
+  return Array.from(tokens);
 }
 
 export async function getAuthUser(ctx: PagesContext): Promise<{ id: string; email: string; name: string; token?: string } | null> {

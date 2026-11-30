@@ -95,10 +95,18 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
   };
 
   const logout = async () => {
-    if (token) {
-      fetch("/permaculture/app/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    await fetch("/permaculture/app/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }).catch(() => {});
+    try {
+      localStorage.removeItem("canopy_auth_token");
+      localStorage.removeItem("canopy_auth_user");
+    } catch {
+      /* ignore */
     }
-    setSession(null, null);
+    setSession(null, null, null);
     toast.success("Signed out of your account");
     onClose();
   };
@@ -532,8 +540,16 @@ export function EntitlementGate() {
   };
 
   const handleLogout = async () => {
-    if (token) {
-      fetch("/permaculture/app/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    await fetch("/permaculture/app/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }).catch(() => {});
+    try {
+      localStorage.removeItem("canopy_auth_token");
+      localStorage.removeItem("canopy_auth_user");
+    } catch {
+      /* ignore */
     }
     setSession(null, null, null);
   };
