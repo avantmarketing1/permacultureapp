@@ -203,23 +203,10 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
         </div>
       ) : (
         <div className="space-y-4">
-          <Tabs
-            value={mode}
-            onChange={setMode}
-            tabs={[
-              { id: "register", label: "Create account" },
-              { id: "login", label: "Sign in" },
-            ]}
-          />
-          {mode === "register" && (
-            <Field label="Your name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Alex" />
-            </Field>
-          )}
           <Field label="Email">
             <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
           </Field>
-          <Field label="Password" hint="Minimum 6 characters">
+          <Field label="Password">
             <Input
               type="password"
               value={password}
@@ -228,23 +215,27 @@ export function CloudAuthModal({ open, onClose }: { open: boolean; onClose: () =
               placeholder="••••••••"
             />
           </Field>
-          {mode === "login" && (
-            <div className="text-right -mt-2">
-              <button
-                type="button"
-                onClick={() => setView("forgot")}
-                className="text-xs font-medium text-forest hover:underline cursor-pointer"
-              >
-                Forgot password?
-              </button>
-            </div>
-          )}
+          <div className="flex items-center justify-between -mt-2 text-xs">
+            <a
+              href="/signup?next=/permaculture/app"
+              className="font-medium text-forest hover:underline"
+            >
+              New here? Create your account →
+            </a>
+            <button
+              type="button"
+              onClick={() => setView("forgot")}
+              className="font-medium text-forest hover:underline cursor-pointer"
+            >
+              Forgot password?
+            </button>
+          </div>
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs text-muted flex items-center gap-1">
               <Check className="h-3.5 w-3.5 text-forest" /> Synced automatically to cloud
             </span>
             <Button onClick={submit} loading={loading}>
-              <Cloud className="h-4 w-4" /> {mode === "register" ? "Create account & sync" : "Sign in & sync"}
+              <Cloud className="h-4 w-4" /> Sign in &amp; sync
             </Button>
           </div>
         </div>

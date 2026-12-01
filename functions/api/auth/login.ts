@@ -1,5 +1,7 @@
 import {
   buildLandownerSessionCookie,
+  checkPersistentRateLimit,
+  clientIp,
   constantTimeEqualHex,
   ensureSchema,
   getUserEntitlement,
@@ -21,6 +23,15 @@ export async function onRequestPost(ctx: PagesContext): Promise<Response> {
   const body = (await ctx.request.json().catch(() => ({}))) as { email?: string; password?: string };
   const email = (body.email ?? "").trim().toLowerCase();
   const password = body.password ?? "";
+
+  const rl = await checkPersistentRateLimit(db, `canopy_login:${clientIp(ctx.request)}:${email}`, 10, 15 * 60_000);
+  if (!rl.allowed) {
+    return json(
+      { error: `Too many sign-in attempts. Please wait ${rl.retryAfterSec}s.` },
+      429,
+      { "Retry-After": String(rl.retryAfterSec) },
+    );
+  }
 
   const user = await db
     .prepare("SELECT id, email, name, password_hash, salt FROM users WHERE email = ?")

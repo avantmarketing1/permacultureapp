@@ -29,9 +29,11 @@ export interface PagesContext {
 }
 
 const CORS = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": "https://fieldtoforestfarm.com.au",
+  "Access-Control-Allow-Credentials": "true",
   "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
+  Vary: "Origin",
 };
 
 export const SHARED_LANDOWNER_COOKIE = "ftf_landowner_session";
@@ -185,13 +187,59 @@ export async function ensureSchema(db: D1Database) {
         created_at TEXT NOT NULL
       )`,
     ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS auth_rate_limits (
+        bucket_key TEXT PRIMARY KEY,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        reset_at INTEGER NOT NULL
+      )`,
+    ),
   ]);
   schemaReady = true;
 }
 
-export async function getUserEntitlement(db: D1Database, userId: string, name = ""): Promise<UserEntitlement> {
+export function clientIp(request: Request): string {
+  return (
+    request.headers.get("CF-Connecting-IP") ||
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "unknown"
+  );
+}
+
+export async function checkPersistentRateLimit(
+  db: D1Database,
+  bucketKey: string,
+  maxAttempts: number,
+  windowMs: number,
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const now = Date.now();
+  const row = await db
+    .prepare("SELECT attempts, reset_at FROM auth_rate_limits WHERE bucket_key = ?")
+    .bind(bucketKey)
+    .first<{ attempts: number; reset_at: number }>();
+
+  if (!row || row.reset_at <= now) {
+    await db
+      .prepare(
+        `INSERT INTO auth_rate_limits (bucket_key, attempts, reset_at) VALUES (?, 1, ?)
+         ON CONFLICT(bucket_key) DO UPDATE SET attempts = 1, reset_at = excluded.reset_at`,
+      )
+      .bind(bucketKey, now + windowMs)
+      .run();
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (row.attempts >= maxAttempts) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((row.reset_at - now) / 1000)) };
+  }
+
+  await db.prepare("UPDATE auth_rate_limits SET attempts = attempts + 1 WHERE bucket_key = ?").bind(bucketKey).run();
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function getUserEntitlement(db: D1Database, userId: string, _name = ""): Promise<UserEntitlement> {
   await ensureSchema(db);
-  let p = await db
+  const p = await db
     .prepare(
       `SELECT user_id, first_name, email_verified_at, onboarding_completed_at, distance_big_scrub_km,
               access_tier, trial_ends_at, stripe_customer_id, subscription_status, current_period_end
@@ -201,22 +249,12 @@ export async function getUserEntitlement(db: D1Database, userId: string, name = 
     .first<LandownerProfileRow>();
 
   if (!p) {
-    // Grandfather pre-existing Canopy user seamlessly
-    const now = new Date().toISOString();
-    await db
-      .prepare(
-        `INSERT OR IGNORE INTO landowner_profiles
-         (user_id, first_name, email_verified_at, onboarding_completed_at, access_tier, updated_at, created_at)
-         VALUES (?, ?, ?, ?, 'grandfathered_free', ?, ?)`,
-      )
-      .bind(userId, name, now, now, now, now)
-      .run();
     return {
-      allowed: true,
-      tier: "grandfathered_free",
-      label: "Founding Member · Free Access",
-      emailVerified: true,
-      onboardingComplete: true,
+      allowed: false,
+      tier: "trial",
+      label: "Complete Setup at fieldtoforestfarm.com.au",
+      emailVerified: false,
+      onboardingComplete: false,
       isBigScrubFree: false,
       distanceKm: null,
       trialDaysLeft: null,

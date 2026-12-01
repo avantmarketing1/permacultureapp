@@ -1,21 +1,7 @@
-import { ensureSchema, json, optionsResponse, randomHex, sha256Hex, type PagesContext } from "../_utils";
+import { checkPersistentRateLimit, clientIp, ensureSchema, json, optionsResponse, randomHex, sha256Hex, type PagesContext } from "../_utils";
 import { sendEmailViaSes } from "../_ses";
 
 export const onRequestOptions = () => optionsResponse();
-
-const resetRateMap = new Map<string, { count: number; resetAt: number }>();
-
-function checkResetRate(key: string): boolean {
-  const now = Date.now();
-  const hit = resetRateMap.get(key);
-  if (!hit || hit.resetAt <= now) {
-    resetRateMap.set(key, { count: 1, resetAt: now + 15 * 60_000 });
-    return true;
-  }
-  if (hit.count >= 5) return false;
-  hit.count += 1;
-  return true;
-}
 
 export async function onRequestPost(ctx: PagesContext): Promise<Response> {
   const db = ctx.env.DB;
@@ -28,9 +14,13 @@ export async function onRequestPost(ctx: PagesContext): Promise<Response> {
     return json({ error: "Please enter a valid email address." }, 400);
   }
 
-  const ip = ctx.request.headers.get("CF-Connecting-IP") || ctx.request.headers.get("X-Forwarded-For")?.split(",")[0] || "local";
-  if (!checkResetRate(`reset:${ip}:${email}`)) {
-    return json({ error: "Too many reset requests. Please wait a few minutes and try again." }, 429);
+  const rl = await checkPersistentRateLimit(db, `canopy_forgot:${clientIp(ctx.request)}:${email}`, 5, 15 * 60_000);
+  if (!rl.allowed) {
+    return json(
+      { error: "Too many reset requests. Please wait a few minutes and try again." },
+      429,
+      { "Retry-After": String(rl.retryAfterSec) },
+    );
   }
 
   if (!ctx.env.AWS_ACCESS_KEY_ID || !ctx.env.AWS_SECRET_ACCESS_KEY) {
